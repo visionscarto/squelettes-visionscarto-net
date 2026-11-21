@@ -7,7 +7,10 @@ $(function() {
   */
   
   
-	if (typeof load_seenthis != 'undefined') $('#seenthis').load(load_seenthis);
+	// messages de seenthis sur ce tag : la section reste cachée s'il n'y en a pas
+	if (typeof load_seenthis != 'undefined') $('#seenthis').load(load_seenthis, function () {
+		if ($(this).children().length) $(this).prop('hidden', false);
+	});
 
   $('.content a').filter(function() { return $('img', this).size(); }).addClass('aimg');
 

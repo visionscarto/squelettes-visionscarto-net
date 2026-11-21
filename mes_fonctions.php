@@ -216,3 +216,48 @@ function sortir_tags($rien) {
 		return "<ul id='liste_tags'>$ret</ul>";
 	
 }
+
+/**
+ * Flux Atom d'un tag sur seenthis.net, pour la boucle DATA de seenthis.html : renvoie le chemin
+ * d'une copie gardée dans tmp/cache/seenthis/, ou '' si aucun flux n'est disponible.
+ *
+ * seenthis.net ne répond pas toujours (certains tags restent plus d'une minute sans réponse) :
+ * délai court, pour que le calcul de la page, et la publication du site statique, ne restent pas
+ * suspendus. Seule une réponse 200 qui contient un flux est gardée, 24 h. Un tag sans réponse n'est
+ * pas redemandé avant une heure ; une copie précédente sert en attendant.
+ */
+function seenthis_flux_tag($tag) {
+	$tag = trim((string) $tag);
+	if ($tag === '') {
+		return '';
+	}
+	include_spip('inc/distant');
+	$dossier = sous_repertoire(_DIR_CACHE, 'seenthis');
+	$flux = $dossier . md5($tag) . '.xml';
+	$echec = $dossier . md5($tag) . '.echec';
+	$frais = @filemtime($flux) > time() - 24 * 3600;
+	$en_attente = @filemtime($echec) > time() - 3600;
+	if (!$frais && !$en_attente && function_exists('curl_init')) {
+		$ch = curl_init('https://seenthis.net/tag/' . urlencode($tag) . '$/feed');
+		curl_setopt_array($ch, [
+			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_FOLLOWLOCATION => true,
+			CURLOPT_MAXREDIRS => 3,
+			CURLOPT_CONNECTTIMEOUT => 3,
+			CURLOPT_TIMEOUT => 5,
+			CURLOPT_MAXFILESIZE => _INC_DISTANT_MAX_SIZE,
+			CURLOPT_USERAGENT => _INC_DISTANT_USER_AGENT,
+		]);
+		$corps = curl_exec($ch);
+		$code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+		if ($code === 200 && is_string($corps) && strpos($corps, '<feed') !== false) {
+			ecrire_fichier($flux, $corps);
+			@unlink($echec);
+		} else {
+			ecrire_fichier($echec, (string) $code);
+			spip_log("seenthis_flux_tag : pas de flux pour $tag (HTTP $code)", 'seenthis');
+		}
+	}
+
+	return @file_exists($flux) ? $flux : '';
+}

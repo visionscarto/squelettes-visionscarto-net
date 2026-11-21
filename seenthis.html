@@ -1,8 +1,8 @@
 #HTTP_HEADER{Content-Type: text/html; charset=#CHARSET}
-[(#CHARSET|mb_internal_encoding|vide)]<B_seenthis><div id="result">
+[(#CHARSET|mb_internal_encoding|vide)]#SET{flux,#TAG*|seenthis_flux_tag}<B_seenthis><div id="result">
 <h2>Et sur <a href="https://seenthis.net/tag/#TAG">seenthis</a>&nbsp;:</h2>
 <ul>
-<BOUCLE_seenthis(DATA){source rss, https://seenthis.net/tag/(#TAG*|urlencode)$/feed}{0,12}>
+<BOUCLE_seenthis(DATA){si #GET{flux}}{source rss, #GET{flux}}{0,12}>
 <li>
 <a href="#VALEUR{url}" class="spip_out" target="_blank">[(#VALEUR{titre}|replace{'_|\*'}|typo)]</a>   &mdash; [(#VALEUR{lesauteurs}|match{@\w+?})][, (#VAL{Y-m-d}|date{#VALEUR{date}}|affdate_court|replace{' ','&nbsp;'}|mb_strtolower)]</li>
 </BOUCLE_seenthis>
