@@ -887,6 +887,20 @@ a.lien_article_une .infos {
 	line-height: 105%;
 	display: block;
 }
+/* site statique : message de la page de recherche (aucun résultat), aligné sur les résultats */
+.spip-statique-message {
+	margin: 0 4rem 0 3rem;
+	padding: 1rem 0;
+	font-family: nitti-grotesk, roboto, Verdana, sans-serif;
+	font-size: 1.3em;
+	color: #666;
+}
+@media screen and (max-width:767px) {
+	.spip-statique-message {
+		margin-left: 1rem;
+		margin-right: 1.5rem;
+	}
+}
 section.articles_secondaires {
 	background-color: white;
 	display: block;
