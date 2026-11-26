@@ -24,8 +24,7 @@ function pretty_hashtags($texte) {
 function _traiter_hash ($regs) {
 	$tag = substr($regs[2],1); // supprimer le '#'
 
-	$url = 'tag/'.mb_strtolower($tag,'UTF-8');
-	$url = urlencode_1738_plus($url);
+	$url = url_tag($tag);
 	$tag2 = str_replace('_', '<span style="color:transparent">_</span>', $tag);
 	return $le_hash = $regs[1]."<span class='lien_tag'><span class='lien_hash'>#</span><a href=\"$url\">$tag2</a></span>";
 	$GLOBALS["num_hash"] ++;
@@ -160,7 +159,29 @@ function get_tags($txt) {
 
 
 function _tag_cleanup($tag) {
- return str_replace('_', ' ', translitteration(mb_strtolower(preg_replace(',^#,S', '', $tag), 'UTF-8')));
+ return str_replace('_', ' ', sans_accents(mb_strtolower(preg_replace(',^#,S', '', $tag), 'UTF-8')));
+}
+
+/**
+ * Adresse de la page d'un tag, sans accents : `#Frontières` et `#frontieres` → `tag/frontieres`.
+ * Une seule page par tag, pour les liens des articles comme pour la liste des tags.
+ */
+function url_tag($tag) {
+	return urlencode_1738_plus('tag/' . str_replace(' ', '_', _tag_cleanup($tag)));
+}
+
+/**
+ * Texte sans accents : table de SPIP (translitteration : é → e, ø → o, æ → ae, ’ → '), puis,
+ * avec l'extension intl, retrait des signes diacritiques que la table ignore (ā, ī, ē du letton).
+ * Sert aux adresses des tags et à la recherche des articles d'un tag : les deux doivent concorder.
+ */
+function sans_accents($texte) {
+	include_spip('inc/charsets');
+	$texte = translitteration($texte);
+	if (class_exists('Normalizer') and preg_match('/[^\x00-\x7F]/', $texte)) {
+		$texte = preg_replace('/\p{Mn}+/u', '', Normalizer::normalize($texte, Normalizer::FORM_D));
+	}
+	return $texte;
 }
 
 
@@ -208,7 +229,7 @@ function sortir_tags($rien) {
 				$lettre = substr($k, 0, 1);
 				
 				if ($lettre != $lettre_precedente) $ret .= "<li class='intertitre'><span>$lettre</span></li>\n";
-				$ret .= "<li><a href='tag/".str_replace(" ", "_", $k)."' class='ponderation$ponderation'>$k ($v)</a></li>\n";
+				$ret .= "<li><a href='".url_tag($k)."' class='ponderation$ponderation'>$k ($v)</a></li>\n";
 				$lettre_precedente = $lettre;
 			}
 		}
@@ -229,8 +250,7 @@ function sortir_tags($rien) {
  * @return int[] numéros d'articles (la boucle applique ensuite statut et date)
  */
 function articles_du_tag($tag) {
-	include_spip('inc/charsets');
-	$tag = translitteration(trim((string) $tag));
+	$tag = sans_accents(trim((string) $tag));
 	if ($tag === '') {
 		return [];
 	}
@@ -248,7 +268,7 @@ function articles_du_tag($tag) {
 }
 
 /**
- * Pour chaque article publié, ce qui suit chacun de ses « # » jusqu'à une espace, translittéré.
+ * Pour chaque article publié, ce qui suit chacun de ses « # » jusqu'à une espace, sans accents.
  * Calculé une fois par modification du site (meta `derniere_modif`) et gardé dans tmp/cache/ :
  * translittérer le texte de tous les articles prend près d'une seconde, et il y a une page par tag.
  */
@@ -257,7 +277,8 @@ function hashtags_articles() {
 	if ($index !== null) {
 		return $index;
 	}
-	$cle = (string) ($GLOBALS['meta']['derniere_modif'] ?? '');
+	// version du format, puis date de la dernière modification du site
+	$cle = 'v2:' . ($GLOBALS['meta']['derniere_modif'] ?? '');
 	$fichier = _DIR_CACHE . 'hashtags_articles.txt';
 	if (lire_fichier($fichier, $contenu)
 		and is_array($cache = @unserialize($contenu))
@@ -265,14 +286,13 @@ function hashtags_articles() {
 	) {
 		return $index = $cache['index'];
 	}
-	include_spip('inc/charsets');
 	$index = [];
 	$articles = sql_allfetsel('id_article, titre, soustitre, chapo, texte, ps', 'spip_articles', "statut='publie'");
 	foreach ($articles as $a) {
 		$texte = implode(' ', [$a['titre'], $a['soustitre'], $a['chapo'], $a['texte'], $a['ps']]);
 		// (?=…) : chaque « # », même collé à un autre (##tag)
 		if (preg_match_all('/#(?=(\S+))/u', $texte, $r)) {
-			$index[$a['id_article']] = array_map('translitteration', array_values(array_unique($r[1])));
+			$index[$a['id_article']] = array_map('sans_accents', array_values(array_unique($r[1])));
 		}
 	}
 	ecrire_fichier($fichier, serialize(['cle' => $cle, 'index' => $index]));

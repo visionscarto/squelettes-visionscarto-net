@@ -4,7 +4,7 @@
 <article class="content-principal">
 
 	<header>
-	<h1>#NOM_SITE_SPIP &gt; [(#VAL{#}|concat{#TAG|supprimer_tags}|pretty_hashtags)]</h1>
+	<h1>#NOM_SITE_SPIP &gt; [(#VAL{#}|concat{#ENV*{tag}|supprimer_tags}|pretty_hashtags)]</h1>
 	</header>
 </article>
 
