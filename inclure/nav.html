@@ -24,8 +24,7 @@
 
   </div>
 
-   <form class="item" action="./" method="get">
-   <input type="hidden" name="page" value="recherche" />
+   <form class="item" action="#URL_SITE_SPIP/recherche" method="get" onsubmit="location.href=this.action+'#'+encodeURIComponent(this.elements.recherche.value);return false">
    <div class="ui input"><input name="recherche" placeholder="<:info_rechercher:>…" type="text"></div>
    <button class="ui grey button offscreen">ok</button>
    </form>

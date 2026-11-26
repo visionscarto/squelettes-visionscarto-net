@@ -261,3 +261,24 @@ function seenthis_flux_tag($tag) {
 
 	return @file_exists($flux) ? $flux : '';
 }
+
+/**
+ * Texte d'un article pour l'index de recherche (recherche.json) : champs bruts, sans les
+ * raccourcis de SPIP ni le HTML, sur une ligne, coupé à $longueur caractères. Lire les champs
+ * bruts (#TEXTE*) est rapide ; calculer #TEXTE pour tous les articles prendrait des minutes.
+ */
+function texte_recherche($texte, $longueur = 3000) {
+	$t = (string) $texte;
+	// modèles (<img12|left>, <doc3>…) et blocs sans texte à chercher
+	$t = preg_replace(',<(img|doc|emb|image|video|audio|son|text|carte|map)\d+[^>]*>,i', ' ', $t);
+	$t = preg_replace(',<(code|cadre|math|script|style)\b.*?</\1>,is', ' ', $t);
+	// liens [texte->adresse] : garder le texte ; balises de langue des <multi>
+	$t = preg_replace(',\[([^\[\]]*?)->[^\]]*\],', '$1', $t);
+	$t = preg_replace('~\[[a-z]{2,3}(_[a-z]+)?\]~i', ' ', $t);
+	// intertitres, gras, italique, notes, tableaux, espaces insécables, puces
+	$t = str_replace(['{{{', '}}}', '{{', '}}', '{', '}', '[[', ']]', '|', '~'], [' ', ' ', '', '', '', '', ' ', ' ', ' ', ' '], $t);
+	$t = preg_replace(',^\s*-[*#]*\s*,m', ' ', $t);
+	$t = html_entity_decode(supprimer_tags($t), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+	$t = trim(preg_replace(',\s+,u', ' ', $t));
+	return $longueur ? mb_substr($t, 0, $longueur) : $t;
+}

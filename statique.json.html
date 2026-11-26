@@ -1,7 +1,0 @@
-#HTTP_HEADER{Content-Type: application/json; charset=#CHARSET}
-[(#REM)
-	Données pour la copie statique du site (programme spip-statique) :
-	- modif : date de la dernière modification du site ;
-	- articles : chaque article publié, avec son adresse, toutes ses adresses connues (anciennes
-	  comprises), son titre et son bloc de liste, le même que dans les listes du site.
-]#SET{articles,#ARRAY}<BOUCLE_articles(ARTICLES){par id_article}>#SET{urls,#ARRAY}<BOUCLE_urls(spip_urls){type=article}{id_objet=#ID_ARTICLE}>#SET{urls,#GET{urls}|push{#URL}}</BOUCLE_urls>[(#SET{titre,[(#TITRE|textebrut)]})][(#SET{bloc,[(#VAL{liste/lien_article_une}|recuperer_fond{#ARRAY{id_article,#ID_ARTICLE}}|trim)]})]#SET{articles,#GET{articles}|push{#ARRAY{id,#ID_ARTICLE,url,#URL_ARTICLE,urls,#GET{urls},titre,#GET{titre},bloc,#GET{bloc}}}}</BOUCLE_articles>[(#ARRAY{modif,#CONFIG{derniere_modif},articles,#GET{articles}}|json_encode)]

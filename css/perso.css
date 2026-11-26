@@ -887,8 +887,8 @@ a.lien_article_une .infos {
 	line-height: 105%;
 	display: block;
 }
-/* site statique : message de la page de recherche (aucun résultat), aligné sur les résultats */
-.spip-statique-message {
+/* message de la page de recherche (aucun résultat, js/recherche.js), aligné sur les résultats */
+.recherche-message {
 	margin: 0 4rem 0 3rem;
 	padding: 1rem 0;
 	font-family: nitti-grotesk, roboto, Verdana, sans-serif;
@@ -896,7 +896,7 @@ a.lien_article_une .infos {
 	color: #666;
 }
 @media screen and (max-width:767px) {
-	.spip-statique-message {
+	.recherche-message {
 		margin-left: 1rem;
 		margin-right: 1.5rem;
 	}

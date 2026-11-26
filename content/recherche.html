@@ -1,21 +1,15 @@
 [(#REM) Fil d'Ariane ]
-<nav id="hierarchie"><a href="#URL_SITE_SPIP/"><:accueil_site:></a><span class="sep"> &gt; </span><span><:info_rechercher:></span>[<span class="sep"> &gt; </span><strong class="on">(#RECHERCHE)</strong>]</nav>
+<nav id="hierarchie"><a href="#URL_SITE_SPIP/"><:accueil_site:></a><span class="sep"> &gt; </span><span><:info_rechercher:></span></nav>
 
 <article class="content-principal">
 	<header class="cartouche">
 		<h1 class="h1"><:resultats_recherche:></h1>
 	</header>
-
-
-
-
-
-
-	<!-- <INCLURE{fond=liste/rubriques-recherche,env,ajax} /> -->
-
 </article>
-			<section class="articles_secondaires">
-			<BOUCLE_recherche(ARTICLES){recherche}{par points}{inverse}>
-				<INCLURE{fond=liste/lien_article_une}{id_article}>
-			</BOUCLE_recherche>
-			</section>
+[(#REM)
+	Résultats calculés dans le navigateur par js/recherche.js, à partir de l'index recherche.json,
+	sur le site SPIP comme sur sa copie statique. La requête est dans le fragment de l'adresse
+	(/recherche#mots).
+]<section class="articles_secondaires"></section>
+<link rel="preload" href="[(#URL_PAGE{recherche.json})]" as="fetch" crossorigin="anonymous" data-index-recherche>
+<script type="module" src="[(#CHEMIN{js/recherche.js}|timestamp)]" data-recherche></script>

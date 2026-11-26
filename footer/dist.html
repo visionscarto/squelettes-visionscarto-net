@@ -5,8 +5,7 @@
 		<a href="#URL_SITE_SPIP/#LANG" style="color:#fafafa;">[(#LANG|traduire_nom_langue)]</a>
 	</BOUCLE_tous_articles_langues>
 
-	<form class="item" action="./" method="get" style="float:right; display: inline-block">
-		<input type="hidden" name="page" value="recherche" />
+	<form class="item" action="#URL_SITE_SPIP/recherche" method="get" onsubmit="location.href=this.action+'#'+encodeURIComponent(this.elements.recherche.value);return false" style="float:right; display: inline-block">
 		<div class="ui input"><input name="recherche" placeholder="<:info_rechercher:>…" type="text"></div>
 		<button class="ui grey button offscreen">ok</button>
 	</form>

@@ -1,0 +1,8 @@
+#HTTP_HEADER{Content-Type: application/json; charset=#CHARSET}
+[(#REM)
+	Index de la recherche du site (js/recherche.js), sur le site SPIP comme sur sa copie statique :
+	- modif : date de la dernière modification du site ;
+	- articles : chaque article publié, avec son adresse, toutes ses adresses connues (anciennes
+	  comprises), son titre, son texte (champs bruts, voir texte_recherche) et son bloc de liste,
+	  le même que dans les listes du site. Liens absolus, que la copie statique réécrit.
+]#SET{articles,#ARRAY}<BOUCLE_articles(ARTICLES){par id_article}>#SET{urls,#ARRAY}<BOUCLE_urls(spip_urls){type=article}{id_objet=#ID_ARTICLE}>#SET{urls,#GET{urls}|push{#URL}}</BOUCLE_urls>[(#SET{url,[(#URL_ARTICLE|url_absolue)]})][(#SET{titre,[(#TITRE|textebrut)]})][(#SET{texte,[(#SOUSTITRE*|concat{' ',#CHAPO*,' ',#TEXTE*,' ',#PS*}|texte_recherche)]})][(#SET{bloc,[(#VAL{liste/lien_article_une}|recuperer_fond{#ARRAY{id_article,#ID_ARTICLE}}|trim|liens_absolus)]})]#SET{articles,#GET{articles}|push{#ARRAY{id,#ID_ARTICLE,url,#GET{url},urls,#GET{urls},titre,#GET{titre},texte,#GET{texte},bloc,#GET{bloc}}}}</BOUCLE_articles>[(#ARRAY{modif,#CONFIG{derniere_modif},articles,#GET{articles}}|json_encode{320})]
