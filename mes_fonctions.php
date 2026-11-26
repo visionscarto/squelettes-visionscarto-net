@@ -214,7 +214,69 @@ function sortir_tags($rien) {
 		}
 		
 		return "<ul id='liste_tags'>$ret</ul>";
-	
+
+}
+
+/**
+ * Articles publiés qui portent le hashtag `#tag`, pour content/tag.html : « #tag » suivi d'une
+ * limite de mot dans le titre, le sous-titre, le chapo, le texte ou le post-scriptum, sans tenir
+ * compte des accents ni de la casse (`okologi` trouve `#Økologi`).
+ *
+ * Remplace la recherche plein texte ({recherche}), qui choisissait les articles à examiner :
+ * elle ignore les mots courts (#ue, #g7, #d3.js) et ne rapproche pas `o` de `ø`, d'où des pages
+ * « Aucun résultat » pour des tags pourtant présents.
+ *
+ * @return int[] numéros d'articles (la boucle applique ensuite statut et date)
+ */
+function articles_du_tag($tag) {
+	include_spip('inc/charsets');
+	$tag = translitteration(trim((string) $tag));
+	if ($tag === '') {
+		return [];
+	}
+	$motif = '/^' . preg_quote($tag, '/') . '\b/i';
+	$ids = [];
+	foreach (hashtags_articles() as $id => $suites) {
+		foreach ($suites as $suite) {
+			if (preg_match($motif, $suite)) {
+				$ids[] = $id;
+				break;
+			}
+		}
+	}
+	return $ids;
+}
+
+/**
+ * Pour chaque article publié, ce qui suit chacun de ses « # » jusqu'à une espace, translittéré.
+ * Calculé une fois par modification du site (meta `derniere_modif`) et gardé dans tmp/cache/ :
+ * translittérer le texte de tous les articles prend près d'une seconde, et il y a une page par tag.
+ */
+function hashtags_articles() {
+	static $index = null;
+	if ($index !== null) {
+		return $index;
+	}
+	$cle = (string) ($GLOBALS['meta']['derniere_modif'] ?? '');
+	$fichier = _DIR_CACHE . 'hashtags_articles.txt';
+	if (lire_fichier($fichier, $contenu)
+		and is_array($cache = @unserialize($contenu))
+		and ($cache['cle'] ?? null) === $cle
+	) {
+		return $index = $cache['index'];
+	}
+	include_spip('inc/charsets');
+	$index = [];
+	$articles = sql_allfetsel('id_article, titre, soustitre, chapo, texte, ps', 'spip_articles', "statut='publie'");
+	foreach ($articles as $a) {
+		$texte = implode(' ', [$a['titre'], $a['soustitre'], $a['chapo'], $a['texte'], $a['ps']]);
+		// (?=…) : chaque « # », même collé à un autre (##tag)
+		if (preg_match_all('/#(?=(\S+))/u', $texte, $r)) {
+			$index[$a['id_article']] = array_map('translitteration', array_values(array_unique($r[1])));
+		}
+	}
+	ecrire_fichier($fichier, serialize(['cle' => $cle, 'index' => $index]));
+	return $index;
 }
 
 /**

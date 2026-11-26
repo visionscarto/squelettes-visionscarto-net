@@ -8,19 +8,13 @@
 	</header>
 </article>
 
-#SET{match,#TAG|translitteration|concat{\b}}
+[(#REM) articles qui portent le hashtag : voir articles_du_tag() ]
+#SET{articles,#ENV*{tag}|articles_du_tag}
 <B_a>
 	<section class="articles_secondaires articles_secondaires_article">
-<BOUCLE_a(ARTICLES){recherche ##TAG}{!par date}>[(#VIDE|concat{
-		#TITRE*
-		#SOUSTITRE*
-		#CHAPO*
-		#TEXTE*
-		#PS*
-	}|translitteration|match{[#(#GET{match})]}|?{
-		#INCLURE{fond=liste/lien_article_une}{id_article}
-	})
-]</BOUCLE_a>
+<BOUCLE_a(ARTICLES){id_article IN #GET{articles}}{!par date}{!par id_article}>
+		[(#INCLURE{fond=liste/lien_article_une}{id_article})]
+</BOUCLE_a>
 	</section>
 </B_a>
 
