@@ -13,10 +13,16 @@
 // avant le passage des CAPS auto
 define ("_REG_CHARS", "a-z0-9\pN\pL\pM\'‘’°\&\+–\_");
 define ("_REG_HASH", "(^|[\s>])(\#["._REG_CHARS."\@\.\/-]*["._REG_CHARS."])");
+// caractères ASCII remplacés par `_` dans l'adresse d'un tag : tous sauf a-z, A-Z, 0-9, `.` et `-`
+// (A-Z exclu : avec le drapeau i, la classe engloberait aussi les minuscules)
+define('_REG_TAG_PONCTUATION', '[\x00-\x2C\x2F\x3A-\x40\x5B-\x60\x7B-\x7F]');
 function pretty_hashtags($texte) {
 	$texte = echappe_html($texte, '', true);
 	// annuler les span class=caps sur #PNUD
 	$texte = preg_replace(',\#<span class="caps">([A-Z]+)</span>,S', '#\1', $texte);
+	// apostrophe de la typographie de SPIP : même caractère, mais le hashtag ne s'arrête plus
+	// au « & » de l'entité (#Afrique_de_l&#8217;est donnait un lien « Afrique_de_l& »)
+	$texte = str_replace('&#8217;', '’', $texte);
 	$texte = preg_replace_callback("/"._REG_HASH."/ui", "_traiter_hash", $texte);
 	return echappe_retour($texte);
 }
@@ -163,11 +169,14 @@ function _tag_cleanup($tag) {
 }
 
 /**
- * Adresse de la page d'un tag, sans accents : `#Frontières` et `#frontieres` → `tag/frontieres`.
- * Une seule page par tag, pour les liens des articles comme pour la liste des tags.
+ * Adresse de la page d'un tag, sans accents ni ponctuation : `#Frontières` → `tag/frontieres`,
+ * `#Afrique_de_l’est` → `tag/afrique_de_l_est`. Caractères ASCII autres que lettres, chiffres,
+ * `.` et `-` : `_` (voir articles_du_tag). Une seule page par tag, pour les liens des articles
+ * comme pour la liste des tags.
  */
 function url_tag($tag) {
-	return urlencode_1738_plus('tag/' . str_replace(' ', '_', _tag_cleanup($tag)));
+	$slug = preg_replace('/' . _REG_TAG_PONCTUATION . '/', '_', _tag_cleanup($tag));
+	return urlencode_1738_plus('tag/' . $slug);
 }
 
 /**
@@ -250,21 +259,46 @@ function sortir_tags($rien) {
  * @return int[] numéros d'articles (la boucle applique ensuite statut et date)
  */
 function articles_du_tag($tag) {
+	return array_keys(_tag_occurrences($tag));
+}
+
+/**
+ * Le tag tel qu'écrit dans les articles, en minuscules et sans accents : `afrique_de_l_est` →
+ * `afrique_de_l'est`. Pour le bloc seenthis : seenthis.net ignore les accents, pas l'apostrophe.
+ */
+function forme_tag($tag) {
+	$formes = array_count_values(_tag_occurrences($tag));
+	if (!$formes) {
+		return (string) $tag;
+	}
+	arsort($formes);
+	return (string) array_key_first($formes);
+}
+
+/**
+ * @return array numéro d'article => forme du tag dans l'article (première occurrence)
+ */
+function _tag_occurrences($tag) {
+	static $memo = [];
 	$tag = sans_accents(trim((string) $tag));
 	if ($tag === '') {
 		return [];
 	}
-	$motif = '/^' . preg_quote($tag, '/') . '\b/i';
-	$ids = [];
+	if (isset($memo[$tag])) {
+		return $memo[$tag];
+	}
+	// un `_` de l'adresse vaut `_` ou la ponctuation qu'url_tag() remplace (l'apostrophe de l'est)
+	$motif = '/^' . str_replace('_', _REG_TAG_PONCTUATION, preg_quote($tag, '/')) . '\b/i';
+	$occurrences = [];
 	foreach (hashtags_articles() as $id => $suites) {
 		foreach ($suites as $suite) {
-			if (preg_match($motif, $suite)) {
-				$ids[] = $id;
+			if (preg_match($motif, $suite, $m)) {
+				$occurrences[$id] = strtolower($m[0]);
 				break;
 			}
 		}
 	}
-	return $ids;
+	return $memo[$tag] = $occurrences;
 }
 
 /**
