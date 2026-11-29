@@ -6,10 +6,6 @@ article {
     background-color: white;
     min-height: 100vh;
 }
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-}
 
 article > * {
     flex: 1;
@@ -374,7 +370,7 @@ figcaption > div > div {
 	}
 	/* attention: absolute explose avec les legendes qui seraient plus hautes que l'image, car elle ne cree pas de margin-top */
 	figure.ZZcaption-right > figcaption > div {
-		position: absolute; 
+		position: absolute;
 		bottom:0;
 		min-width: 12em;
 		max-width: 25%;
@@ -596,7 +592,7 @@ blockquote.spip h3 {
 	margin-right: -2rem;
 	margin-left: -2rem !important;
 	margin-bottom: 0.3em;
-}	
+}
 
 blockquote.spip * + h3 {
 	margin-top: 1.5em;
@@ -742,7 +738,7 @@ hr.spip {
 
 
 
-.lien_article_big {	
+.lien_article_big {
 	display: block;
 	background-position: center center;
 	background-size: cover;
@@ -860,7 +856,7 @@ a.lien_article_une {
 		margin-left: 0rem;
 		margin-right: 2rem;
 	}
-	
+
 }
 
 nav.lien_une:nth-child(3):before {
@@ -927,10 +923,6 @@ section.articles_secondaires_article {
     background-color: white;
     min-height: 100vh;
 }
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-}
 
 article > * {
     flex: 1;
@@ -988,7 +980,7 @@ a.lien_article_une:hover .earth svg .terre {
 	margin-top: 2.1em;
 	padding: 20px;
 	background-color: #eee;
-	
+
 }
 .ui.two.column.grid .message .header {
 	font-size: 1.4em;
