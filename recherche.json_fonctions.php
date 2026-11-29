@@ -5,14 +5,26 @@ if (!defined('_ECRIRE_INC_VERSION')) return;
  * Build a MiniSearch 7.2 serialized index for all published articles.
  */
 function recherche_generer_index_minisearch() {
+	if (function_exists('set_time_limit')) {
+		set_time_limit(120);
+	}
 	$cacheFile = _DIR_TMP . 'recherche_index.json';
+	if (is_file($cacheFile) && filemtime($cacheFile) >= time() - 86400) {
+		$cached = json_decode((string)file_get_contents($cacheFile), true);
+		if (($cached['serializationVersion'] ?? null) === 2 && isset($cached['index'])) {
+			return;
+		}
+	}
 	$rows = sql_allfetsel(
 		"id_article, titre, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
 		'spip_articles',
 		"statut='publie'",
 		'id_article'
 	);
-	$urlRows = sql_allfetsel('id_objet, url', 'spip_urls', "type='article' AND url IS NOT NULL");
+	$articleIds = array_map(static fn($row) => (int)$row['id_article'], $rows);
+	$urlRows = $articleIds
+		? sql_allfetsel('id_objet, url', 'spip_urls', "type='article' AND url IS NOT NULL AND " . sql_in('id_objet', $articleIds))
+		: [];
 	$urlMap = [];
 	foreach ($urlRows as $urlRow) {
 		$urlMap[(int)$urlRow['id_objet']] = $urlRow['url'];
