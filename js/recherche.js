@@ -22,7 +22,7 @@ async function charger() {
     idField: 'id',
     fields: ['titre', 'texte'],
     processTerm: normaliser,
-    storeFields: ['titre', 'url', 'auteur', 'date', 'extrait'],
+    storeFields: ['titre', 'url', 'auteur', 'date', 'lang', 'extrait'],
     searchOptions: {
       combineWith: 'AND',
       boost: {titre: 3},
@@ -70,7 +70,8 @@ function afficher(resultats) {
     a.textContent = resultat.titre || 'Article sans titre';
     li.append(a);
     const date = resultat.date ? new Date(resultat.date.replace(' ', 'T') + 'Z') : null;
-    const infos = [resultat.auteur, date && !Number.isNaN(date.valueOf()) ? date.toLocaleDateString('fr-FR', {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'}) : '']
+    const locale = (resultat.lang || 'fr').replace('_', '-');
+    const infos = [resultat.auteur, date && !Number.isNaN(date.valueOf()) ? date.toLocaleDateString(locale, {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'}) : '']
       .filter(Boolean);
     if (infos.length) {
       const small = document.createElement('small');

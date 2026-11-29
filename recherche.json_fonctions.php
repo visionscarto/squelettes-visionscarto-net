@@ -27,7 +27,7 @@ function recherche_generer_index_minisearch() {
 			: null;
 		if (
 			!is_array($state)
-			|| ($state['version'] ?? null) !== 3
+		|| ($state['version'] ?? null) !== 4
 			|| ($state['sourceModif'] ?? null) !== $sourceModif
 		) {
 			$state = recherche_index_nouvel_etat($sourceModif);
@@ -38,7 +38,7 @@ function recherche_generer_index_minisearch() {
 
 		$batchSize = 100;
 		$rows = sql_allfetsel(
-			"id_article, titre, date, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
+			"id_article, titre, date, lang, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
 			'spip_articles',
 			"statut='publie' AND id_article > " . intval($state['lastId']),
 			'id_article',
@@ -99,6 +99,7 @@ function recherche_generer_index_minisearch() {
 				'url' => $url,
 				'auteur' => implode(', ', array_unique($authorMap[$articleId] ?? [])),
 				'date' => (string)($row['date'] ?? ''),
+				'lang' => (string)($row['lang'] ?? 'fr'),
 				'extrait' => recherche_index_extraire_extrait((string)($row['texte'] ?? '')),
 			];
 			recherche_index_indexer_champ($state, $shortId, 0, $title);
@@ -119,7 +120,7 @@ function recherche_generer_index_minisearch() {
 
 function recherche_index_nouvel_etat($sourceModif) {
 	return [
-		'version' => 3,
+		'version' => 4,
 		'sourceModif' => $sourceModif,
 		'lastId' => 0,
 		'complete' => false,

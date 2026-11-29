@@ -23,5 +23,5 @@
 	sur le site SPIP comme sur sa copie statique. La requête est dans le fragment de l'adresse
 (/recherche#mots).
 ]
-<link rel="preload" href="[(#URL_PAGE{recherche.json})]" as="fetch" crossorigin="anonymous" data-index-recherche>
+<link rel="preload" href="[(#URL_SITE_SPIP|rtrim{/})]/recherche.json" as="fetch" crossorigin="anonymous" data-index-recherche>
 <script type="module" src="[(#CHEMIN{js/recherche.js}|timestamp)]" data-recherche></script>
