@@ -3,6 +3,12 @@ if (!defined('_ECRIRE_INC_VERSION')) return;
 
 /** Add one batch of published articles to the MiniSearch index. */
 function recherche_generer_index_minisearch() {
+	if (function_exists('ini_set')) {
+		@ini_set('memory_limit', '256M');
+	}
+	if (function_exists('set_time_limit')) {
+		@set_time_limit(120);
+	}
 	$stateFile = _DIR_TMP . 'recherche_index_state.json';
 	$indexFile = _DIR_TMP . 'recherche_index_full.json';
 	$lock = fopen($stateFile . '.lock', 'c');
@@ -91,7 +97,7 @@ function recherche_generer_index_minisearch() {
 			$state['complete'] = true;
 		}
 		recherche_ecrire_json_atomique($stateFile, $state);
-		recherche_ecrire_json_atomique($indexFile, recherche_index_serialiser($state));
+		recherche_index_ecrire_json($indexFile, $state);
 	} finally {
 		flock($lock, LOCK_UN);
 		fclose($lock);
@@ -159,7 +165,7 @@ function recherche_index_indexer_champ(&$state, $shortId, $fieldId, $value) {
 	}
 }
 
-function recherche_index_serialiser($state) {
+function recherche_index_ecrire_json($path, $state) {
 	$averageFieldLength = [0, 0];
 	if ($state['documentCount'] > 0) {
 		$averageFieldLength = array_map(
@@ -167,15 +173,14 @@ function recherche_index_serialiser($state) {
 			$state['fieldLengthSums']
 		);
 	}
-	$terms = [];
-	foreach ($state['termIndex'] as $term => $fields) {
-		$fieldData = [];
-		foreach ($fields as $fieldId => $frequencies) {
-			$fieldData[$fieldId] = (object)$frequencies;
-		}
-		$terms[] = [(string)$term, (object)$fieldData];
+	$flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+	$tempFile = $path . '.' . getmypid() . '.tmp';
+	$output = fopen($tempFile, 'wb');
+	if (!$output) {
+		throw new RuntimeException('Could not open the serialized search index');
 	}
-	return [
+
+	$metadata = [
 		'documentCount' => $state['documentCount'],
 		'nextId' => $state['documentCount'],
 		'documentIds' => (object)$state['documentIds'],
@@ -184,9 +189,35 @@ function recherche_index_serialiser($state) {
 		'averageFieldLength' => $averageFieldLength,
 		'storedFields' => (object)$state['storedFields'],
 		'dirtCount' => 0,
-		'index' => $terms,
-		'serializationVersion' => 2,
 	];
+	$first = true;
+	fwrite($output, '{');
+	foreach ($metadata as $key => $value) {
+		if (!$first) fwrite($output, ',');
+		$first = false;
+		fwrite($output, json_encode((string)$key) . ':' . json_encode($value, $flags));
+	}
+	fwrite($output, ',"index":[');
+	$first = true;
+	foreach ($state['termIndex'] as $term => $fields) {
+		$fieldData = [];
+		foreach ($fields as $fieldId => $frequencies) {
+			$fieldData[$fieldId] = (object)$frequencies;
+		}
+		$entry = json_encode([(string)$term, (object)$fieldData], $flags);
+		if ($entry === false) {
+			fclose($output);
+			throw new RuntimeException('Could not serialize a search term');
+		}
+		if (!$first) fwrite($output, ',');
+		$first = false;
+		fwrite($output, $entry);
+	}
+	fwrite($output, '],"serializationVersion":2}');
+	fclose($output);
+	if (!rename($tempFile, $path)) {
+		throw new RuntimeException('Could not publish the serialized search index');
+	}
 }
 
 function recherche_index_nettoyer_titre($title) {
