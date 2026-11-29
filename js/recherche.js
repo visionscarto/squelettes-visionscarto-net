@@ -1,5 +1,5 @@
 // Recherche du site, dans le navigateur : sur le site SPIP comme sur sa copie statique.
-// Cherche avec MiniSearch dans l'index des articles (squelette recherche.json, désigné par un
+// Charge un index MiniSearch sérialisé (squelette recherche.json, désigné par un
 // <link rel="preload" data-index-recherche> de la page) et affiche les résultats avec les blocs
 // de liste du site. La requête est dans le fragment de l'adresse (/recherche#mots) : elle n'est
 // pas envoyée au serveur.
@@ -18,19 +18,18 @@ async function charger() {
   const lien = document.querySelector('link[data-index-recherche]');
   const r = await fetch(lien.href);
   if (!r.ok) throw new Error(`index de recherche : ${r.status}`);
-  const {articles} = await r.json();
-  const recherche = new MiniSearch({
-    idField: 'i',
+  const recherche = await MiniSearch.loadJSONAsync(await r.text(), {
+    idField: 'id',
     fields: ['titre', 'texte'],
     processTerm: normaliser,
+    storeFields: ['titre', 'url'],
     searchOptions: {
       combineWith: 'AND',
       boost: {titre: 3},
       prefix: (mot) => mot.length > 2
     }
   });
-  recherche.addAll(articles.map((a, i) => ({i, titre: a.titre, texte: a.texte})));
-  return {recherche, articles};
+  return recherche;
 }
 
 function requete() {
@@ -58,6 +57,21 @@ function message(texte) {
   conteneur.replaceChildren(p);
 }
 
+function afficher(resultats) {
+  const ul = document.createElement('ul');
+  ul.className = 'liste-items';
+  for (const resultat of resultats) {
+    const li = document.createElement('li');
+    li.className = 'item';
+    const a = document.createElement('a');
+    a.href = resultat.url || '#';
+    a.textContent = resultat.titre || 'Article sans titre';
+    li.append(a);
+    ul.append(li);
+  }
+  conteneur.replaceChildren(ul);
+}
+
 async function chercher() {
   const q = requete();
   for (const champ of document.querySelectorAll('input[name="recherche"]')) champ.value = q;
@@ -67,14 +81,14 @@ async function chercher() {
   }
   try {
     index ??= charger();
-    const {recherche, articles} = await index;
+    const recherche = await index;
     // une autre recherche a pu partir pendant le chargement
     if (q !== requete()) return;
     let resultats = recherche.search(q);
     // faute de frappe : une lettre fausse sur cinq tolérée, seulement si la recherche exacte ne
     // trouve rien (sinon « fellow » trouverait aussi « yellow »)
     if (!resultats.length) resultats = recherche.search(q, {fuzzy: (mot) => (mot.length > 4 ? 0.2 : false)});
-    if (resultats.length) conteneur.innerHTML = resultats.map((r) => articles[r.id].bloc).join('\n');
+    if (resultats.length) afficher(resultats);
     else message((options.aucun || 'Aucun résultat pour « @q@ ».').replace('@q@', q));
   } catch (err) {
     index = null;

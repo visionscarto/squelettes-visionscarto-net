@@ -1,75 +1,104 @@
 <?php
-#define('_DIR_RACINE', dirname(__DIR__, 2).'/');
-#require_once _DIR_RACINE.'admin/ecrire/inc.php'; // load SPIP core
 if (!defined('_ECRIRE_INC_VERSION')) return;
 
 /**
- * Incrementally generate or update the static search index file `recherche_index.json`.
- * This can be called from the SPIP squelette before serving the JSON endpoint.
+ * Build a MiniSearch 7.2 serialized index for all published articles.
  */
-function recherche_incremental_index() {
-    // Path to the static JSON file (site root)
-    $cacheFile = _DIR_RACINE . 'recherche_index.json';
-    $existingData = [];
-    $byId = [];
-    $lastCacheMod = null;
-    if (is_file($cacheFile)) {
-        $json = file_get_contents($cacheFile);
-        $existingData = json_decode($json, true) ?? [];
-        foreach ($existingData['articles'] ?? [] as $item) {
-            $byId[$item['id']] = $item;
-            // keep the most recent modification date we saw
-            if (!empty($item['date_modif']) && ($lastCacheMod === null || $item['date_modif'] > $lastCacheMod)) {
-                $lastCacheMod = $item['date_modif'];
-            }
-        }
-    }
+function recherche_generer_index_minisearch() {
+	$cacheFile = _DIR_TMP . 'recherche_index.json';
+	$rows = sql_allfetsel(
+		"id_article, titre, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
+		'spip_articles',
+		"statut='publie'",
+		'id_article'
+	);
+	$urlRows = sql_allfetsel('id_objet, url', 'spip_urls', "type='article' AND url IS NOT NULL");
+	$urlMap = [];
+	foreach ($urlRows as $urlRow) {
+		$urlMap[(int)$urlRow['id_objet']] = $urlRow['url'];
+	}
 
-    // Build a WHERE clause to fetch only newer/changed articles
-    $where = "statut='publie'";
-    if ($lastCacheMod) {
-        $where .= " AND date_modif > " . sql_quote($lastCacheMod);
-    }
+	$documentIds = [];
+	$fieldLengths = [];
+	$storedFields = [];
+	$index = [];
+	$averageFieldLength = [0, 0];
+	$documentCount = 0;
+	$siteUrl = rtrim($GLOBALS['meta']['adresse_site'] ?? '', '/');
 
-    $rows = sql_allfetsel('id_article, texte, titre, date_modif', 'spip_articles', $where);
-        // Preload all article URLs into a map – do this once
-        $urlRows = sql_allfetsel('id_objet, url', 'spip_urls', "type='article' AND url IS NOT NULL");
-        $urlMap = [];
-        foreach ($urlRows as $u) {
-            $urlMap[(int)$u['id_objet']] = $u['url'];
-        }
-    foreach ($rows as $row) {
-        $id = (int)$row['id_article'];
-        $url = $urlMap[$id] ?? '';
+	foreach ($rows as $row) {
+		$shortId = $documentCount++;
+		$articleId = (int)$row['id_article'];
+		$title = (string)($row['titre'] ?? '');
+		$text = (string)($row['texte'] ?? '');
+		$text = preg_replace(',\\<(img|doc|emb|image|video|audio|son|text|carte|map)\\d+[^>]*\\>,i', ' ', $text);
+		$text = preg_replace(',\\<(code|cadre|math|script|style)\\b.*?\\</\\1\\>,is', ' ', $text);
+		$text = preg_replace(',\\[([^\\[\\]]*?)-\\>[^\\]]*\\],', '$1', $text);
+		$text = preg_replace('~\\[[a-z]{2,3}(_[a-z]+)?\\]~i', ' ', $text);
+		$text = str_replace(['{{{', '}}}', '{{', '}}', '{', '}', '[[', ']]', '|', '~'], ' ', $text);
+		$text = preg_replace(',^\\s*-[*#]*\\s*,m', ' ', $text);
+		$text = html_entity_decode(supprimer_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		$text = trim(preg_replace(',\\s+,u', ' ', $text));
+		$url = $urlMap[$articleId] ?? '';
+		if ($url !== '' && !preg_match('~^https?://~i', $url)) {
+			$url = $siteUrl . '/' . ltrim($url, '/');
+		}
+		$documentIds[$shortId] = $articleId;
+		$storedFields[$shortId] = ['titre' => $title, 'url' => $url];
 
-        // Compute searchable text – same logic as texte_recherche()
-        $texte = (string)$row['texte'];
-        $texte = preg_replace(',\<(img|doc|emb|image|video|audio|son|text|carte|map)\d+[^>]*\>,i', ' ', $texte);
-        $texte = preg_replace(',\<(code|cadre|math|script|style)\b.*?\</\1\>,is', ' ', $texte);
-        $texte = preg_replace(',\[([^\[\]]*?)-\>[^\]]*\],', '$1', $texte);
-        $texte = preg_replace('~\[[a-z]{2,3}(_[a-z]+)?\]~i', ' ', $texte);
-        $texte = str_replace(['{{{', '}}}', '{{', '}}', '{', '}', '[[', ']]', '|', '~'], ' ', $texte);
-        $texte = preg_replace(',^\s*-[*#]*\s*,m', ' ', $texte);
-        $texte = html_entity_decode(supprimer_tags($texte), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $texte = trim(preg_replace(',\s+,u', ' ', $texte));
-        $texte = mb_substr($texte, 0, 3000);
+		foreach ([$title, $text] as $fieldId => $value) {
+			$tokens = preg_split('/[\\n\\r\\p{Z}\\p{P}]+/u', $value);
+			if ($tokens === false) $tokens = [];
+			$uniqueTerms = count(array_unique($tokens));
+			$fieldLengths[$shortId][$fieldId] = $uniqueTerms;
+			$averageFieldLength[$fieldId] += $uniqueTerms;
+			foreach ($tokens as $token) {
+				$term = recherche_index_normaliser_terme($token);
+				if ($term === '') continue;
+				if (!isset($index[$term][$fieldId][$shortId])) {
+					$index[$term][$fieldId][$shortId] = 0;
+				}
+				$index[$term][$fieldId][$shortId]++;
+			}
+		}
+	}
 
-        $byId[$id] = [
-            'id' => $id,
-            'url' => $url,
-            'titre' => $row['titre'] ?? '',
-            'texte' => $texte,
-            'bloc' => '', // keep empty – UI can generate later
-            'date_modif' => $row['date_modif'],
-        ];
-    }
+	if ($documentCount > 0) {
+		$averageFieldLength = array_map(
+			static fn($length) => $length / $documentCount,
+			$averageFieldLength
+		);
+	}
 
-    // Assemble final data structure
-    $data = [
-        'modif' => $GLOBALS['meta']['derniere_modif'] ?? '',
-        'articles' => array_values($byId),
-    ];
+	$serializedTerms = [];
+	foreach ($index as $term => $fields) {
+		$fieldData = [];
+		foreach ($fields as $fieldId => $frequencies) {
+			$fieldData[$fieldId] = (object)$frequencies;
+		}
+		$serializedTerms[] = [(string)$term, (object)$fieldData];
+	}
 
-    // Write (atomically) to the cache file
-    file_put_contents($cacheFile, json_encode($data, JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT));
+	$serialized = [
+		'documentCount' => $documentCount,
+		'nextId' => $documentCount,
+		'documentIds' => (object)$documentIds,
+		'fieldIds' => (object)['titre' => 0, 'texte' => 1],
+		'fieldLength' => (object)$fieldLengths,
+		'averageFieldLength' => $averageFieldLength,
+		'storedFields' => (object)$storedFields,
+		'dirtCount' => 0,
+		'index' => $serializedTerms,
+		'serializationVersion' => 2,
+	];
+
+	file_put_contents($cacheFile, json_encode($serialized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+}
+
+function recherche_index_normaliser_terme($term) {
+	if (class_exists('Normalizer')) {
+		$term = Normalizer::normalize($term, Normalizer::FORM_D) ?: $term;
+	}
+	$term = preg_replace('/\\p{M}/u', '', $term);
+	return mb_strtolower($term, 'UTF-8');
 }

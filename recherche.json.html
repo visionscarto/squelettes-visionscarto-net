@@ -1,19 +1,19 @@
-#CACHE{0}
+#CACHE{86400}
 #HTTP_HEADER{Content-Type: application/json; charset=utf-8}
 <?php
-if (function_exists('recherche_incremental_index')) {
+if (function_exists('recherche_generer_index_minisearch')) {
 	try {
-		recherche_incremental_index();
+		recherche_generer_index_minisearch();
 	} catch (Throwable $e) {
 		// Keep the public endpoint available if the index cannot be refreshed.
 		spip_log('Search index refresh failed: ' . $e->getMessage(), 'recherche' . _LOG_ERREUR);
 	}
 }
 
-$indexFile = _DIR_RACINE . 'recherche_index.json';
+$indexFile = _DIR_TMP . 'recherche_index.json';
 if (is_readable($indexFile)) {
 	readfile($indexFile);
 } else {
-	echo '{"modif":"","articles":[]}';
+	echo '{"documentCount":0,"nextId":0,"documentIds":{},"fieldIds":{"titre":0,"texte":1},"fieldLength":{},"averageFieldLength":[0,0],"storedFields":{},"dirtCount":0,"index":[],"serializationVersion":2}';
 }
 ?>
