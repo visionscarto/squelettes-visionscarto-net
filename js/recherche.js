@@ -22,7 +22,7 @@ async function charger() {
     idField: 'id',
     fields: ['titre', 'texte'],
     processTerm: normaliser,
-    storeFields: ['titre', 'url'],
+    storeFields: ['titre', 'url', 'auteur', 'date', 'extrait'],
     searchOptions: {
       combineWith: 'AND',
       boost: {titre: 3},
@@ -51,6 +51,7 @@ function requete() {
 }
 
 function message(texte) {
+  document.querySelector('#loading-spinner')?.setAttribute('hidden', '');
   const p = document.createElement('p');
   p.className = 'recherche-message';
   p.textContent = texte;
@@ -58,15 +59,31 @@ function message(texte) {
 }
 
 function afficher(resultats) {
+  document.querySelector('#loading-spinner')?.setAttribute('hidden', '');
   const ul = document.createElement('ul');
   ul.className = 'liste-items';
   for (const resultat of resultats) {
     const li = document.createElement('li');
-    li.className = 'item';
+    li.className = 'item recherche-resultat';
     const a = document.createElement('a');
     a.href = resultat.url || '#';
     a.textContent = resultat.titre || 'Article sans titre';
     li.append(a);
+    const date = resultat.date ? new Date(resultat.date.replace(' ', 'T') + 'Z') : null;
+    const infos = [resultat.auteur, date && !Number.isNaN(date.valueOf()) ? date.toLocaleDateString('fr-FR', {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'}) : '']
+      .filter(Boolean);
+    if (infos.length) {
+      const small = document.createElement('small');
+      small.className = 'recherche-resultat-meta';
+      small.textContent = infos.join(' · ');
+      li.append(small);
+    }
+    if (resultat.extrait) {
+      const extrait = document.createElement('p');
+      extrait.className = 'recherche-resultat-extrait';
+      extrait.textContent = resultat.extrait;
+      li.append(extrait);
+    }
     ul.append(li);
   }
   conteneur.replaceChildren(ul);
@@ -77,6 +94,7 @@ async function chercher() {
   for (const champ of document.querySelectorAll('input[name="recherche"]')) champ.value = q;
   if (!q) {
     conteneur.replaceChildren();
+    document.querySelector('#loading-spinner')?.setAttribute('hidden', '');
     return;
   }
   try {
@@ -87,7 +105,11 @@ async function chercher() {
     let resultats = recherche.search(q);
     // faute de frappe : une lettre fausse sur cinq tolérée, seulement si la recherche exacte ne
     // trouve rien (sinon « fellow » trouverait aussi « yellow »)
-    if (!resultats.length) resultats = recherche.search(q, {fuzzy: (mot) => (mot.length > 4 ? 0.2 : false)});
+    if (!resultats.length) {
+      resultats = recherche.search(q, {fuzzy: (mot) => (mot.length > 5 ? 0.1 : false)});
+      // Keep typo-tolerant matches well below any exact or prefix match.
+      for (const resultat of resultats) resultat.score *= 0.05;
+    }
     if (resultats.length) afficher(resultats);
     else message((options.aucun || 'Aucun résultat pour « @q@ ».').replace('@q@', q));
   } catch (err) {

@@ -27,18 +27,10 @@ function recherche_generer_index_minisearch() {
 			: null;
 		if (
 			!is_array($state)
-			|| ($state['version'] ?? null) !== 2
+			|| ($state['version'] ?? null) !== 3
 			|| ($state['sourceModif'] ?? null) !== $sourceModif
 		) {
 			$state = recherche_index_nouvel_etat($sourceModif);
-			$baseFile = _DIR_TMP . 'recherche_index_100.json';
-			$sourceTime = is_numeric($sourceModif) ? (int)$sourceModif : (strtotime($sourceModif) ?: 0);
-			if (is_readable($baseFile) && (!$sourceTime || filemtime($baseFile) >= $sourceTime)) {
-				$base = json_decode((string)file_get_contents($baseFile), true);
-				if (is_array($base) && ($base['serializationVersion'] ?? null) === 2) {
-					$state = recherche_index_importer_base($state, $base);
-				}
-			}
 		}
 		if ($state['complete']) {
 			return;
@@ -46,7 +38,7 @@ function recherche_generer_index_minisearch() {
 
 		$batchSize = 100;
 		$rows = sql_allfetsel(
-			"id_article, titre, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
+			"id_article, titre, date, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
 			'spip_articles',
 			"statut='publie' AND id_article > " . intval($state['lastId']),
 			'id_article',
@@ -69,6 +61,21 @@ function recherche_generer_index_minisearch() {
 		foreach ($urlRows as $urlRow) {
 			$urlMap[(int)$urlRow['id_objet']] = $urlRow['url'];
 		}
+		$authorRows = $articleIds
+			? sql_allfetsel(
+				'l.id_objet, a.nom',
+				'spip_auteurs_liens AS l LEFT JOIN spip_auteurs AS a ON a.id_auteur=l.id_auteur',
+				"l.objet='article' AND " . sql_in('l.id_objet', $articleIds),
+				'l.id_auteur'
+			)
+			: [];
+		$authorMap = [];
+		foreach ($authorRows as $authorRow) {
+			$name = trim((string)($authorRow['nom'] ?? ''));
+			if ($name !== '' && !str_starts_with($name, '@')) {
+				$authorMap[(int)$authorRow['id_objet']][] = $name;
+			}
+		}
 
 		foreach ($rows as $row) {
 			$articleId = (int)$row['id_article'];
@@ -87,7 +94,13 @@ function recherche_generer_index_minisearch() {
 
 			$state['documentIds'][$shortId] = $articleId;
 			$state['indexedArticleIds'][$articleId] = true;
-			$state['storedFields'][$shortId] = ['titre' => $title, 'url' => $url];
+			$state['storedFields'][$shortId] = [
+				'titre' => $title,
+				'url' => $url,
+				'auteur' => implode(', ', array_unique($authorMap[$articleId] ?? [])),
+				'date' => (string)($row['date'] ?? ''),
+				'extrait' => recherche_index_extraire_extrait((string)($row['texte'] ?? '')),
+			];
 			recherche_index_indexer_champ($state, $shortId, 0, $title);
 			recherche_index_indexer_champ($state, $shortId, 1, $text);
 			$state['documentCount']++;
@@ -106,7 +119,7 @@ function recherche_generer_index_minisearch() {
 
 function recherche_index_nouvel_etat($sourceModif) {
 	return [
-		'version' => 2,
+		'version' => 3,
 		'sourceModif' => $sourceModif,
 		'lastId' => 0,
 		'complete' => false,
@@ -228,6 +241,14 @@ function recherche_index_nettoyer_titre($title) {
 	$title = preg_replace('~<[^>]*>~u', ' ', $title) ?? $title;
 	$title = html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 	return trim(preg_replace('/\\s+/u', ' ', $title) ?? $title);
+}
+
+function recherche_index_extraire_extrait($text) {
+	$text = recherche_index_nettoyer_texte($text);
+	if (function_exists('mb_substr')) {
+		return mb_substr($text, 0, 320, 'UTF-8') . (mb_strlen($text, 'UTF-8') > 320 ? '…' : '');
+	}
+	return substr($text, 0, 320) . (strlen($text) > 320 ? '…' : '');
 }
 
 function recherche_index_nettoyer_texte($text) {

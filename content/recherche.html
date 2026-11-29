@@ -2,20 +2,26 @@
 <nav id="hierarchie"><a href="#URL_SITE_SPIP/"><:accueil_site:></a><span class="sep"> &gt; </span><span><:info_rechercher:></span></nav>
 
 <article class="content-principal">
+	<style>
+		#loading-spinner.spinner:not([hidden]) { display: block; animation: recherche-rotation 1.2s linear infinite; }
+		@keyframes recherche-rotation { to { transform: rotate(360deg); } }
+		.recherche-resultat > a { display: block; font-size: 1.25em; }
+		.recherche-resultat-meta { display: block; margin-top: .25rem; color: #666; }
+		.recherche-resultat-extrait { margin: .45rem 0 1rem; line-height: 1.45; }
+	</style>
 	<header class="cartouche">
 		<h1 class="h1"><:resultats_recherche:></h1>
 	</header>
     <form class="search-form" action="#" method="get" style="margin:1rem 0;">
         <input type="search" name="recherche" class="search-input" placeholder="Recherche…" />
     </form>
-    <div id="loading-spinner" class="spinner" aria-live="polite" style="font-size:2rem; text-align:center; margin:1rem 0;">&#x21bb;</div>
+    <div id="loading-spinner" class="spinner" aria-live="polite" aria-label="Chargement de l’index de recherche" style="font-size:2rem; text-align:center; margin:1rem 0;">&#x21bb;</div>
 <section id="search-results"></section>
 </article>
 [(#REM)
 	Résultats calculés dans le navigateur par js/recherche.js, à partir de l'index recherche.json,
 	sur le site SPIP comme sur sa copie statique. La requête est dans le fragment de l'adresse
-	(/recherche#mots).
-]<div id="loading-spinner" class="spinner" aria-live="polite" style="font-size:2rem; text-align:center; margin:1rem 0;">&#x21bb;</div>
-<section id="search-results"></section>
+(/recherche#mots).
+]
 <link rel="preload" href="[(#URL_PAGE{recherche.json})]" as="fetch" crossorigin="anonymous" data-index-recherche>
 <script type="module" src="[(#CHEMIN{js/recherche.js}|timestamp)]" data-recherche></script>
