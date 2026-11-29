@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/lib/mb_fallback.php';
 
 define('_PREVIEW_TOKEN', true);
 
