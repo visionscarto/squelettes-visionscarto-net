@@ -1,6 +1,6 @@
 <?php
 if (!defined('_ECRIRE_INC_VERSION')) return;
-require_once _DIR_RACINE.'ecrire/inc.php'; // load SPIP core
+require_once _DIR_RACINE.'inc/inc.php'; // load SPIP core
 
 /**
  * Incrementally generate or update the static search index file `recherche_index.json`.
