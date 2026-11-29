@@ -1,10 +1,14 @@
+#CACHE{0}
+#HTTP_HEADER{Content-Type: application/json; charset=utf-8}
 <?php
 if (function_exists('recherche_incremental_index')) {
-    recherche_incremental_index();
+	recherche_incremental_index();
+}
+
+$indexFile = rtrim(_DIR_RACINE, '/') . '/recherche_index.json';
+if (is_readable($indexFile)) {
+	readfile($indexFile);
+} else {
+	echo '{"modif":"","articles":[]}';
 }
 ?>
-#HTTP_HEADER{Content-Type: application/json; charset=#CHARSET}
-[#CACHE{86400}]
-[(#SET{indexFile, 'recherche_index.json'})]
-#SET{json, #FICHIER{#GET{indexFile}}}
-#SET{json}
