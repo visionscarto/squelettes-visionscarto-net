@@ -1,5 +1,6 @@
 <?php
 if (!defined('_ECRIRE_INC_VERSION')) return;
+require_once _DIR_RACINE.'ecrire/inc.php'; // load SPIP core
 
 /**
  * Incrementally generate or update the static search index file `recherche_index.json`.
@@ -32,9 +33,12 @@ function recherche_incremental_index() {
     $rows = sql_allfetsel('id_article, texte, titre, date_modif', 'spip_articles', $where);
     foreach ($rows as $row) {
         $id = (int)$row['id_article'];
-        // Build URL (first URL of type article for this id)
-        $urlRow = sql_fetsel('url', 'spip_urls', "type='article' AND id_objet=$id AND url IS NOT NULL ORDER BY id_url LIMIT 1");
-        $url = $urlRow ? $urlRow['url'] : '';
+        // Preload all article URLs into a map to avoid per‑article queries
+        $urlRows = sql_allfetsel('id_objet, url', 'spip_urls', "type='article' AND url IS NOT NULL");
+        $urlMap = [];
+        foreach ($urlRows as $u) {
+            $urlMap[(int)$u['id_objet']] = $u['url'];
+        }
         // Compute searchable text – same logic as texte_recherche()
         $texte = (string)$row['texte'];
         $texte = preg_replace(',\<(img|doc|emb|image|video|audio|son|text|carte|map)\d+[^>]*\>,i', ' ', $texte);
