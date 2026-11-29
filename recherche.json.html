@@ -2,7 +2,12 @@
 #HTTP_HEADER{Content-Type: application/json; charset=utf-8}
 <?php
 if (function_exists('recherche_incremental_index')) {
-	recherche_incremental_index();
+	try {
+		recherche_incremental_index();
+	} catch (Throwable $e) {
+		// Keep the public endpoint available if the index cannot be refreshed.
+		spip_log('Search index refresh failed: ' . $e->getMessage(), 'recherche' . _LOG_ERREUR);
+	}
 }
 
 $indexFile = rtrim(_DIR_RACINE, '/') . '/recherche_index.json';
