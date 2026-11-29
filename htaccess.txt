@@ -52,6 +52,7 @@ RewriteRule \/[.]git\/ - [F]
 
 RewriteRule ^feed$ spip.php?page=backend [QSA,L]
 RewriteRule ^recherche$ spip.php?page=recherche [QSA,L]
+RewriteRule ^recherche\.json$ admin/s2017/recherche.json.html [L]
 #RewriteRule ^sitemap$ spip.php?page=plan [QSA,L]
 RewriteRule ^sitemap.xml$ spip.php?page=sitemap.xml [QSA,L]
 RewriteRule ^seenthis/(.*) spip.php?page=seenthis&tag=$1 [QSA,L]
