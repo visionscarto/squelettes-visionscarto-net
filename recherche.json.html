@@ -1,16 +1,19 @@
 #CACHE{86400}
 #HTTP_HEADER{Content-Type: application/json; charset=utf-8}
 <?php
+header('X-Search-Indexer: ' . (function_exists('recherche_generer_index_minisearch') ? 'loaded' : 'missing'));
 if (function_exists('recherche_generer_index_minisearch')) {
 	try {
 		recherche_generer_index_minisearch();
 	} catch (Throwable $e) {
+		header('X-Search-Index-Error: ' . rawurlencode($e->getMessage()));
 		// Keep the public endpoint available if the index cannot be refreshed.
 		spip_log('Search index refresh failed: ' . $e->getMessage(), 'recherche' . _LOG_ERREUR);
 	}
 }
 
 $indexFile = _DIR_TMP . 'recherche_index.json';
+header('X-Search-Index-File: ' . (is_readable($indexFile) ? 'readable' : 'missing'));
 if (is_readable($indexFile)) {
 	readfile($indexFile);
 } else {
