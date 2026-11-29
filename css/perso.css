@@ -924,11 +924,6 @@ section.articles_secondaires_article {
     min-height: 100vh;
 }
 
-article > * {
-    flex: 1;
-}
-	background-color: #ddd;
-}
 a.lien_article_une .coll_carto {
 		font-family: nitti-grotesk,roboto,  Verdana, sans-serif;
 		display: block;
