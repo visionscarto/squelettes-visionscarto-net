@@ -40,6 +40,7 @@ function recherche_incremental_index() {
         }
     foreach ($rows as $row) {
         $id = (int)$row['id_article'];
+        $url = $urlMap[$id] ?? '';
 
         // Compute searchable text – same logic as texte_recherche()
         $texte = (string)$row['texte'];
