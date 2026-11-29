@@ -1,10 +1,7 @@
 <?php
 if (!defined('_ECRIRE_INC_VERSION')) return;
 
-/**
- * Advance a MiniSearch 7.2 rebuild by one batch. The previous complete index
- * stays available until the new one has been fully built.
- */
+/** Add one batch of published articles to the MiniSearch index. */
 function recherche_generer_index_minisearch() {
 	$stateFile = _DIR_TMP . 'recherche_index_state.json';
 	$indexFile = _DIR_TMP . 'recherche_index_full.json';
@@ -18,28 +15,24 @@ function recherche_generer_index_minisearch() {
 	}
 
 	try {
-		$version = 1;
 		$sourceModif = (string)($GLOBALS['meta']['derniere_modif'] ?? '');
 		$state = is_readable($stateFile)
 			? json_decode((string)file_get_contents($stateFile), true)
 			: null;
 		if (
 			!is_array($state)
-			|| ($state['version'] ?? null) !== $version
+			|| ($state['version'] ?? null) !== 2
 			|| ($state['sourceModif'] ?? null) !== $sourceModif
 		) {
-			$state = [
-				'version' => $version,
-				'sourceModif' => $sourceModif,
-				'lastId' => 0,
-				'complete' => false,
-				'documentCount' => 0,
-				'documentIds' => [],
-				'fieldLengths' => [],
-				'storedFields' => [],
-				'fieldLengthSums' => [0, 0],
-				'termIndex' => [],
-			];
+			$state = recherche_index_nouvel_etat($sourceModif);
+			$baseFile = _DIR_TMP . 'recherche_index_100.json';
+			$sourceTime = is_numeric($sourceModif) ? (int)$sourceModif : (strtotime($sourceModif) ?: 0);
+			if (is_readable($baseFile) && (!$sourceTime || filemtime($baseFile) >= $sourceTime)) {
+				$base = json_decode((string)file_get_contents($baseFile), true);
+				if (is_array($base) && ($base['serializationVersion'] ?? null) === 2) {
+					$state = recherche_index_importer_base($state, $base);
+				}
+			}
 		}
 		if ($state['complete']) {
 			return;
@@ -72,86 +65,158 @@ function recherche_generer_index_minisearch() {
 		}
 
 		foreach ($rows as $row) {
-			$shortId = $state['documentCount'];
 			$articleId = (int)$row['id_article'];
-			$title = mb_scrub((string)($row['titre'] ?? ''), 'UTF-8');
-			$text = mb_scrub((string)($row['texte'] ?? ''), 'UTF-8');
-			$text = preg_replace(',\\<(img|doc|emb|image|video|audio|son|text|carte|map)\\d+[^>]*\\>,i', ' ', $text) ?? $text;
-			$text = preg_replace(',\\<(code|cadre|math|script|style)\\b.*?\\</\\1\\>,is', ' ', $text) ?? $text;
-			$text = preg_replace(',\\[([^\\[\\]]*?)-\\>[^\\]]*\\],', '$1', $text) ?? $text;
-			$text = preg_replace('~\\[[a-z]{2,3}(_[a-z]+)?\\]~i', ' ', $text) ?? $text;
-			$text = str_replace(['{{{', '}}}', '{{', '}}', '{', '}', '[[', ']]', '|', '~'], ' ', $text);
-			$text = preg_replace(',^\\s*-[*#]*\\s*,m', ' ', $text) ?? $text;
-			$text = html_entity_decode(supprimer_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-			$text = trim(preg_replace(',\\s+,u', ' ', $text) ?? $text);
+			$state['lastId'] = $articleId;
+			if (isset($state['indexedArticleIds'][$articleId])) {
+				continue;
+			}
 
+			$shortId = $state['documentCount'];
+			$title = recherche_index_nettoyer_titre((string)($row['titre'] ?? ''));
+			$text = recherche_index_nettoyer_texte((string)($row['texte'] ?? ''));
 			$url = (string)($urlMap[$articleId] ?? '');
 			if ($url !== '' && !preg_match('~^https?://~i', $url)) {
 				$url = '/' . ltrim($url, '/');
 			}
-			$state['documentIds'][$shortId] = $articleId;
-			$state['storedFields'][$shortId] = ['titre' => $title, 'url' => $url];
 
-			foreach ([$title, $text] as $fieldId => $value) {
-				$tokens = preg_split('/[\\n\\r\\p{Z}\\p{P}]+/u', $value);
-				if ($tokens === false) $tokens = [];
-				$uniqueTerms = count(array_unique($tokens));
-				$state['fieldLengths'][$shortId][$fieldId] = $uniqueTerms;
-				$state['fieldLengthSums'][$fieldId] += $uniqueTerms;
-				foreach ($tokens as $token) {
-					$term = recherche_index_normaliser_terme($token);
-					if ($term === '') continue;
-					if (!isset($state['termIndex'][$term][$fieldId][$shortId])) {
-						$state['termIndex'][$term][$fieldId][$shortId] = 0;
-					}
-					$state['termIndex'][$term][$fieldId][$shortId]++;
-				}
-			}
+			$state['documentIds'][$shortId] = $articleId;
+			$state['indexedArticleIds'][$articleId] = true;
+			$state['storedFields'][$shortId] = ['titre' => $title, 'url' => $url];
+			recherche_index_indexer_champ($state, $shortId, 0, $title);
+			recherche_index_indexer_champ($state, $shortId, 1, $text);
 			$state['documentCount']++;
-			$state['lastId'] = $articleId;
 		}
 
 		if (count($rows) < $batchSize) {
 			$state['complete'] = true;
 		}
 		recherche_ecrire_json_atomique($stateFile, $state);
-
-		if ($state['complete']) {
-			$averageFieldLength = [0, 0];
-			if ($state['documentCount'] > 0) {
-				$averageFieldLength = array_map(
-					static fn($length) => $length / $state['documentCount'],
-					$state['fieldLengthSums']
-				);
-			}
-
-			$serializedTerms = [];
-			foreach ($state['termIndex'] as $term => $fields) {
-				$fieldData = [];
-				foreach ($fields as $fieldId => $frequencies) {
-					$fieldData[$fieldId] = (object)$frequencies;
-				}
-				$serializedTerms[] = [(string)$term, (object)$fieldData];
-			}
-
-			$serialized = [
-				'documentCount' => $state['documentCount'],
-				'nextId' => $state['documentCount'],
-				'documentIds' => (object)$state['documentIds'],
-				'fieldIds' => (object)['titre' => 0, 'texte' => 1],
-				'fieldLength' => (object)$state['fieldLengths'],
-				'averageFieldLength' => $averageFieldLength,
-				'storedFields' => (object)$state['storedFields'],
-				'dirtCount' => 0,
-				'index' => $serializedTerms,
-				'serializationVersion' => 2,
-			];
-			recherche_ecrire_json_atomique($indexFile, $serialized);
-		}
+		recherche_ecrire_json_atomique($indexFile, recherche_index_serialiser($state));
 	} finally {
 		flock($lock, LOCK_UN);
 		fclose($lock);
 	}
+}
+
+function recherche_index_nouvel_etat($sourceModif) {
+	return [
+		'version' => 2,
+		'sourceModif' => $sourceModif,
+		'lastId' => 0,
+		'complete' => false,
+		'documentCount' => 0,
+		'documentIds' => [],
+		'indexedArticleIds' => [],
+		'fieldLengths' => [],
+		'storedFields' => [],
+		'fieldLengthSums' => [0, 0],
+		'termIndex' => [],
+	];
+}
+
+/** Import the previously served 100-document index as the starting point. */
+function recherche_index_importer_base($state, $base) {
+	$state['documentCount'] = (int)($base['documentCount'] ?? 0);
+	$state['lastId'] = 0;
+	foreach ($base['documentIds'] ?? [] as $shortId => $articleId) {
+		$articleId = (int)$articleId;
+		$state['documentIds'][$shortId] = $articleId;
+		$state['indexedArticleIds'][$articleId] = true;
+		$stored = $base['storedFields'][$shortId] ?? [];
+		$stored['titre'] = recherche_index_nettoyer_titre((string)($stored['titre'] ?? ''));
+		$state['storedFields'][$shortId] = $stored;
+		$state['fieldLengths'][$shortId] = $base['fieldLength'][$shortId] ?? [0, 0];
+		$state['fieldLengthSums'][0] += (int)($state['fieldLengths'][$shortId][0] ?? 0);
+		$state['fieldLengthSums'][1] += (int)($state['fieldLengths'][$shortId][1] ?? 0);
+	}
+
+	// Keep the body terms, then rebuild title terms from cleaned titles.
+	foreach ($base['index'] ?? [] as [$term, $fields]) {
+		if (isset($fields[1])) {
+			$state['termIndex'][$term][1] = $fields[1];
+		}
+	}
+	foreach ($state['storedFields'] as $shortId => $stored) {
+		$state['fieldLengths'][$shortId][0] = 0;
+		$state['fieldLengthSums'][0] -= (int)($base['fieldLength'][$shortId][0] ?? 0);
+		recherche_index_indexer_champ($state, (int)$shortId, 0, (string)$stored['titre']);
+	}
+	return $state;
+}
+
+function recherche_index_indexer_champ(&$state, $shortId, $fieldId, $value) {
+	$tokens = preg_split('/[\\n\\r\\p{Z}\\p{P}]+/u', $value);
+	if ($tokens === false) $tokens = [];
+	$state['fieldLengths'][$shortId][$fieldId] = count(array_unique($tokens));
+	$state['fieldLengthSums'][$fieldId] += $state['fieldLengths'][$shortId][$fieldId];
+	foreach ($tokens as $token) {
+		$term = recherche_index_normaliser_terme($token);
+		if ($term === '') continue;
+		if (!isset($state['termIndex'][$term][$fieldId][$shortId])) {
+			$state['termIndex'][$term][$fieldId][$shortId] = 0;
+		}
+		$state['termIndex'][$term][$fieldId][$shortId]++;
+	}
+}
+
+function recherche_index_serialiser($state) {
+	$averageFieldLength = [0, 0];
+	if ($state['documentCount'] > 0) {
+		$averageFieldLength = array_map(
+			static fn($length) => $length / $state['documentCount'],
+			$state['fieldLengthSums']
+		);
+	}
+	$terms = [];
+	foreach ($state['termIndex'] as $term => $fields) {
+		$fieldData = [];
+		foreach ($fields as $fieldId => $frequencies) {
+			$fieldData[$fieldId] = (object)$frequencies;
+		}
+		$terms[] = [(string)$term, (object)$fieldData];
+	}
+	return [
+		'documentCount' => $state['documentCount'],
+		'nextId' => $state['documentCount'],
+		'documentIds' => (object)$state['documentIds'],
+		'fieldIds' => (object)['titre' => 0, 'texte' => 1],
+		'fieldLength' => (object)$state['fieldLengths'],
+		'averageFieldLength' => $averageFieldLength,
+		'storedFields' => (object)$state['storedFields'],
+		'dirtCount' => 0,
+		'index' => $terms,
+		'serializationVersion' => 2,
+	];
+}
+
+function recherche_index_nettoyer_titre($title) {
+	$title = mb_scrub($title, 'UTF-8');
+	if (function_exists('extraire_multi')) {
+		$title = extraire_multi($title);
+	}
+	$title = preg_replace('~<[^>]*>~u', ' ', $title) ?? $title;
+	$title = html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+	return trim(preg_replace('/\\s+/u', ' ', $title) ?? $title);
+}
+
+function recherche_index_nettoyer_texte($text) {
+	$text = mb_scrub($text, 'UTF-8');
+	$text = preg_replace(',\\<(img|doc|emb|image|video|audio|son|text|carte|map)\\d+[^>]*\\>,i', ' ', $text) ?? $text;
+	$text = preg_replace(',\\<(code|cadre|math|script|style)\\b.*?\\</\\1\\>,is', ' ', $text) ?? $text;
+	$text = preg_replace(',\\[([^\\[\\]]*?)-\\>[^\\]]*\\],', '$1', $text) ?? $text;
+	$text = preg_replace('~\\[[a-z]{2,3}(_[a-z]+)?\\]~i', ' ', $text) ?? $text;
+	$text = str_replace(['{{{', '}}}', '{{', '}}', '{', '}', '[[', ']]', '|', '~'], ' ', $text);
+	$text = preg_replace(',^\\s*-[*#]*\\s*,m', ' ', $text) ?? $text;
+	$text = html_entity_decode(supprimer_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+	return trim(preg_replace(',\\s+,u', ' ', $text) ?? $text);
+}
+
+function recherche_index_normaliser_terme($term) {
+	if (class_exists('Normalizer')) {
+		$term = Normalizer::normalize($term, Normalizer::FORM_D) ?: $term;
+	}
+	$term = preg_replace('/\\p{M}/u', '', $term) ?? $term;
+	return mb_strtolower($term, 'UTF-8');
 }
 
 function recherche_ecrire_json_atomique($path, $data) {
@@ -166,12 +231,4 @@ function recherche_ecrire_json_atomique($path, $data) {
 	if (file_put_contents($tempFile, $json, LOCK_EX) === false || !rename($tempFile, $path)) {
 		throw new RuntimeException('Could not write the search index file');
 	}
-}
-
-function recherche_index_normaliser_terme($term) {
-	if (class_exists('Normalizer')) {
-		$term = Normalizer::normalize($term, Normalizer::FORM_D) ?: $term;
-	}
-	$term = preg_replace('/\\p{M}/u', '', $term) ?? $term;
-	return mb_strtolower($term, 'UTF-8');
 }
