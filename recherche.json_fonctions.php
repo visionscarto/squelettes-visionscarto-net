@@ -27,7 +27,7 @@ function recherche_generer_index_minisearch() {
 			: null;
 		if (
 			!is_array($state)
-		|| ($state['version'] ?? null) !== 4
+			|| ($state['version'] ?? null) !== 5
 			|| ($state['sourceModif'] ?? null) !== $sourceModif
 		) {
 			$state = recherche_index_nouvel_etat($sourceModif);
@@ -86,7 +86,11 @@ function recherche_generer_index_minisearch() {
 
 			$shortId = $state['documentCount'];
 			$title = recherche_index_nettoyer_titre((string)($row['titre'] ?? ''));
-			$text = recherche_index_nettoyer_texte((string)($row['texte'] ?? ''));
+			$rawText = (string)($row['texte'] ?? '');
+			if (function_exists('propre')) {
+				$rawText = propre($rawText);
+			}
+			$text = recherche_index_nettoyer_texte($rawText);
 			$url = (string)($urlMap[$articleId] ?? '');
 			if ($url !== '' && !preg_match('~^https?://~i', $url)) {
 				$url = '/' . ltrim($url, '/');
@@ -100,7 +104,7 @@ function recherche_generer_index_minisearch() {
 				'auteur' => implode(', ', array_unique($authorMap[$articleId] ?? [])),
 				'date' => (string)($row['date'] ?? ''),
 				'lang' => (string)($row['lang'] ?? 'fr'),
-				'extrait' => recherche_index_extraire_extrait((string)($row['texte'] ?? '')),
+				'extrait' => recherche_index_extraire_extrait($rawText),
 			];
 			recherche_index_indexer_champ($state, $shortId, 0, $title);
 			recherche_index_indexer_champ($state, $shortId, 1, $text);
@@ -120,7 +124,7 @@ function recherche_generer_index_minisearch() {
 
 function recherche_index_nouvel_etat($sourceModif) {
 	return [
-		'version' => 4,
+		'version' => 5,
 		'sourceModif' => $sourceModif,
 		'lastId' => 0,
 		'complete' => false,
