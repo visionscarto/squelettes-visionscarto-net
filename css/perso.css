@@ -104,7 +104,26 @@ h1, .h1, h2, .h2 { text-wrap: balance; }
 }
 
 
-/* header */
+#search-results {
+    flex: 1;
+    overflow-y: auto;
+    padding-top: 1rem;
+}
+
+.search-input {
+    border: none;
+    border-bottom: 1px solid #ccc;
+    padding: 0.2rem 0;
+    width: 100%;
+    font-size: 1rem;
+    background: transparent;
+}
+
+.search-input:focus {
+    outline: none;
+    border-bottom-color: #666;
+}
+
 header.cartouche {
 	font-family: nitti-grotesk, roboto, Verdana, sans-serif;
 	padding: 2rem 4rem 1.5rem 3rem;

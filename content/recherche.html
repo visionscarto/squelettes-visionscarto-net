@@ -5,11 +5,15 @@
 	<header class="cartouche">
 		<h1 class="h1"><:resultats_recherche:></h1>
 	</header>
+    <form class="search-form" action="#" method="get" style="margin:1rem 0;">
+        <input type="search" name="recherche" class="search-input" placeholder="Recherche…" />
+    </form>
+    <section id="search-results"></section>
 </article>
 [(#REM)
 	Résultats calculés dans le navigateur par js/recherche.js, à partir de l'index recherche.json,
 	sur le site SPIP comme sur sa copie statique. La requête est dans le fragment de l'adresse
 	(/recherche#mots).
-]<!-- Search results will be injected here -->
+]<section id="search-results"></section>
 <link rel="preload" href="[(#URL_PAGE{recherche.json})]" as="fetch" crossorigin="anonymous" data-index-recherche>
 <script type="module" src="[(#CHEMIN{js/recherche.js}|timestamp)]" data-recherche></script>
