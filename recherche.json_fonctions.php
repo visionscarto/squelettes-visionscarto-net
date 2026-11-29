@@ -36,7 +36,7 @@ function recherche_generer_index_minisearch() {
 			return;
 		}
 
-		$batchSize = 100;
+		$batchSize = 30;
 		$rows = sql_allfetsel(
 			"id_article, titre, date, lang, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
 			'spip_articles',
