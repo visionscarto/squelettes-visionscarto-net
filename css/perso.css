@@ -3,6 +3,9 @@
 }
 
 article {
+    background-color: white;
+    min-height: 100vh;
+}
     min-height: 100vh;
     display: flex;
     flex-direction: column;
@@ -921,6 +924,9 @@ section.articles_secondaires + section.articles_secondaires {
 	border-top: 1px solid #ccc;
 }
 section.articles_secondaires_article {
+    background-color: white;
+    min-height: 100vh;
+}
     min-height: 100vh;
     display: flex;
     flex-direction: column;
