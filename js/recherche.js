@@ -8,7 +8,7 @@ import MiniSearch from './minisearch.js';
 
 const script = document.querySelector('script[data-recherche]');
 const options = script ? script.dataset : {};
-const conteneur = document.querySelector(options.resultats || 'section.recherche_resultats');
+const conteneur = document.querySelector(options.resultats || 'article.content-principal');
 let index = null;
 
 // minuscules et sans accents : « Écologie » trouve « ecologie »
