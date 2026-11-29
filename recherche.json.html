@@ -10,7 +10,7 @@ if (function_exists('recherche_incremental_index')) {
 	}
 }
 
-$indexFile = rtrim(_DIR_RACINE, '/') . '/recherche_index.json';
+$indexFile = _DIR_RACINE . 'recherche_index.json';
 if (is_readable($indexFile)) {
 	readfile($indexFile);
 } else {
