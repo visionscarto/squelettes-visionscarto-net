@@ -6,9 +6,10 @@ $(document).ready(function() {
 	document.addEventListener("keydown", function(event) {
 		if (event.metaKey && event.key.toLowerCase() === "k") {
 			event.preventDefault();
-			$("#activer_menu").prop("checked", true);
+			const champPage = document.querySelector(".search-form input[name='recherche']");
+			if (!champPage) $("#activer_menu").prop("checked", true);
 			requestAnimationFrame(function() {
-				const champ = document.querySelector("#menu input[name='recherche']");
+				const champ = champPage || document.querySelector("#menu input[name='recherche']");
 				champ?.focus();
 				champ?.select();
 			});
