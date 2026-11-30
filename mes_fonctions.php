@@ -1,5 +1,14 @@
 <?php
 
+// Les squelettes publics utilisent ces fonctions. Les charger explicitement si le cache
+// de fonctions des plugins ne les a pas encore enregistrées (notamment après un déploiement).
+if (defined('_DIR_PLUGIN_IMAGES') && function_exists('include_spip') && empty($GLOBALS['spip_matrice']['couleur_extraire'])) {
+	include_spip('images_fonctions');
+}
+if (defined('_DIR_PLUGIN_METASPLUS') && function_exists('include_spip') && !function_exists('metasplus_identifier_contexte')) {
+	include_spip('metasplus_fonctions');
+}
+
 #$a = debug_backtrace();
 #var_dump($a);exit;
 #var_dump($GLOBALS['meta']);exit;
