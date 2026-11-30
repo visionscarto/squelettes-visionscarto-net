@@ -118,9 +118,11 @@ function afficher(resultats) {
   conteneur.replaceChildren(grille);
 }
 
-function demoterPagesTechniques(resultats) {
+function demoterPagesTechniques(resultats, scoresTitres) {
   for (const resultat of resultats) {
-    if (/\/(?:sitemap|plan-du-site|guide-de-styles|404-page-introuvable|qui)(?:[/?#]|$)/i.test(resultat.url || '')) resultat.score *= 0.1;
+    if (/\/(?:sitemap|plan-du-site|guide-de-styles|404-page-introuvable|qui)(?:[/?#]|$)/i.test(resultat.url || '')) {
+      resultat.score = scoresTitres.get(String(resultat.id)) ?? 0;
+    }
   }
   return resultats.sort((a, b) => b.score - a.score);
 }
@@ -142,14 +144,17 @@ async function chercher() {
     // une autre recherche a pu partir pendant le chargement
     if (q !== requete().trim()) return;
     let resultats = recherche.search(q);
+    let scoresTitres = new Map(recherche.search(q, {fields: ['titre']}).map((resultat) => [String(resultat.id), resultat.score]));
     // faute de frappe : une lettre fausse sur cinq tolérée, seulement si la recherche exacte ne
     // trouve rien (sinon « fellow » trouverait aussi « yellow »)
     if (!resultats.length) {
-      resultats = recherche.search(q, {fuzzy: (mot) => (mot.length > 5 ? 0.1 : false)});
+      const fuzzy = {fuzzy: (mot) => (mot.length > 5 ? 0.1 : false)};
+      resultats = recherche.search(q, fuzzy);
+      scoresTitres = new Map(recherche.search(q, {...fuzzy, fields: ['titre']}).map((resultat) => [String(resultat.id), resultat.score * 0.05]));
       // Keep typo-tolerant matches well below any exact or prefix match.
       for (const resultat of resultats) resultat.score *= 0.05;
     }
-    resultats = demoterPagesTechniques(resultats);
+    resultats = demoterPagesTechniques(resultats, scoresTitres);
     if (resultats.length) afficher(resultats);
     else message((options.aucun || 'Aucun résultat pour « @q@ ».').replace('@q@', q));
   } catch (err) {
