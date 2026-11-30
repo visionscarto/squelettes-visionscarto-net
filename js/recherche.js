@@ -124,7 +124,7 @@ function demoterPagesTechniques(resultats, scoresTitres) {
       resultat.score = scoresTitres.get(String(resultat.id)) ?? 0;
     }
   }
-  return resultats.sort((a, b) => b.score - a.score);
+  return resultats.filter((resultat) => resultat.score > 0).sort((a, b) => b.score - a.score);
 }
 
 async function chercher() {
