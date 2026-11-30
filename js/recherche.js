@@ -10,11 +10,19 @@ const script = document.querySelector('script[data-recherche]');
 const options = script ? script.dataset : {};
 const conteneur = document.querySelector('#search-results');
 let index = null;
+let minuterieSaisie;
 
-document.querySelector('.search-form')?.addEventListener('submit', (event) => {
+const formulaire = document.querySelector('.search-form');
+formulaire?.addEventListener('submit', (event) => {
   event.preventDefault();
   const valeur = event.currentTarget.elements.recherche.value.trim();
   location.hash = encodeURIComponent(valeur);
+});
+formulaire?.elements.recherche.addEventListener('input', (event) => {
+  const valeur = event.currentTarget.value.trim();
+  history.replaceState(null, '', location.pathname + location.search + (valeur ? '#' + encodeURIComponent(valeur) : ''));
+  clearTimeout(minuterieSaisie);
+  minuterieSaisie = setTimeout(chercher, 150);
 });
 
 // minuscules et sans accents : « Écologie » trouve « ecologie »
