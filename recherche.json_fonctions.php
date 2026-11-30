@@ -104,7 +104,7 @@ function recherche_generer_index_minisearch() {
 				'auteur' => implode(', ', array_unique($authorMap[$articleId] ?? [])),
 				'date' => (string)($row['date'] ?? ''),
 				'lang' => (string)($row['lang'] ?? 'fr'),
-				'extrait' => recherche_index_extraire_extrait($rawText),
+				'extrait' => recherche_index_extraire_extrait($text),
 			];
 			recherche_index_indexer_champ($state, $shortId, 0, $title);
 			recherche_index_indexer_champ($state, $shortId, 1, $text);
@@ -249,7 +249,6 @@ function recherche_index_nettoyer_titre($title) {
 }
 
 function recherche_index_extraire_extrait($text) {
-	$text = recherche_index_nettoyer_texte($text);
 	if (function_exists('mb_substr')) {
 		return mb_substr($text, 0, 320, 'UTF-8') . (mb_strlen($text, 'UTF-8') > 320 ? '…' : '');
 	}
