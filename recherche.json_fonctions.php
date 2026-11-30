@@ -32,7 +32,9 @@ function recherche_generer_index_minisearch() {
 		) {
 			$state = recherche_index_nouvel_etat($sourceModif);
 		}
-		if ($state['complete']) {
+		$state['tagsLastId'] = (int)($state['tagsLastId'] ?? 0);
+		$state['tagsComplete'] = (bool)($state['tagsComplete'] ?? false);
+		if ($state['complete'] && $state['tagsComplete']) {
 			return;
 		}
 
@@ -105,10 +107,39 @@ function recherche_generer_index_minisearch() {
 				'date' => (string)($row['date'] ?? ''),
 				'lang' => (string)($row['lang'] ?? 'fr'),
 				'extrait' => recherche_index_extraire_extrait($text),
+				'tags' => recherche_index_extraire_tags($title . ' ' . $rawText),
 			];
 			recherche_index_indexer_champ($state, $shortId, 0, $title);
 			recherche_index_indexer_champ($state, $shortId, 1, $text);
 			$state['documentCount']++;
+		}
+
+		if (!$state['tagsComplete']) {
+			$tagRows = sql_allfetsel(
+				"id_article, titre, CONCAT_WS(' ', NULLIF(surtitre, ''), NULLIF(soustitre, ''), NULLIF(descriptif, ''), NULLIF(chapo, ''), NULLIF(texte, '')) AS texte",
+				'spip_articles',
+				"statut='publie' AND id_article > " . $state['tagsLastId'],
+				'id_article',
+				'',
+				'0,' . $batchSize
+			);
+			if (!is_array($tagRows)) {
+				throw new RuntimeException('Could not read article tags for the search index');
+			}
+			$shortIdByArticle = array_flip($state['documentIds']);
+			foreach ($tagRows as $tagRow) {
+				$articleId = (int)$tagRow['id_article'];
+				$state['tagsLastId'] = $articleId;
+				if (isset($shortIdByArticle[$articleId])) {
+					$shortId = $shortIdByArticle[$articleId];
+					$state['storedFields'][$shortId]['tags'] = recherche_index_extraire_tags(
+						(string)($tagRow['titre'] ?? '') . ' ' . (string)($tagRow['texte'] ?? '')
+					);
+				}
+			}
+			if (count($tagRows) < $batchSize) {
+				$state['tagsComplete'] = true;
+			}
 		}
 
 		if (count($rows) < $batchSize) {
@@ -128,6 +159,8 @@ function recherche_index_nouvel_etat($sourceModif) {
 		'sourceModif' => $sourceModif,
 		'lastId' => 0,
 		'complete' => false,
+		'tagsLastId' => 0,
+		'tagsComplete' => false,
 		'documentCount' => 0,
 		'documentIds' => [],
 		'indexedArticleIds' => [],
@@ -251,9 +284,27 @@ function recherche_index_nettoyer_titre($title) {
 
 function recherche_index_extraire_extrait($text) {
 	if (function_exists('mb_substr')) {
-		return mb_substr($text, 0, 320, 'UTF-8') . (mb_strlen($text, 'UTF-8') > 320 ? '…' : '');
+		return mb_substr($text, 0, 110, 'UTF-8') . (mb_strlen($text, 'UTF-8') > 110 ? '…' : '');
 	}
-	return substr($text, 0, 320) . (strlen($text) > 320 ? '…' : '');
+	return substr($text, 0, 110) . (strlen($text) > 110 ? '…' : '');
+}
+
+function recherche_index_extraire_tags($text) {
+	if (!function_exists('get_tags') || !function_exists('url_tag')) {
+		return [];
+	}
+	$tags = get_tags($text);
+	if (!$tags) {
+		return [];
+	}
+	$result = [];
+	foreach (array_unique($tags) as $tag) {
+		$tag = trim((string)$tag);
+		if ($tag !== '') {
+			$result[] = ['label' => $tag, 'url' => url_tag($tag)];
+		}
+	}
+	return $result;
 }
 
 function recherche_index_nettoyer_texte($text) {

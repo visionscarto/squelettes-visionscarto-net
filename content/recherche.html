@@ -5,9 +5,15 @@
 	<style>
 		#loading-spinner.spinner:not([hidden]) { display: block; animation: recherche-rotation 1.2s linear infinite; }
 		@keyframes recherche-rotation { to { transform: rotate(360deg); } }
-		.recherche-resultat > a { display: block; font-size: 1.25em; }
-		.recherche-resultat-meta { display: block; margin-top: .25rem; color: #666; }
-		.recherche-resultat-extrait { margin: .45rem 0 1rem; line-height: 1.45; }
+		.recherche-resultats { display: flow-root; }
+		.recherche-resultat { box-sizing: border-box; float: left; width: 49%; }
+		.recherche-resultat:nth-child(odd) { clear: left; }
+		.recherche-resultat .lien_article_une { margin: 0 1.5rem 0 0; }
+		.recherche-resultat .recherche-resultat-extrait { display: -webkit-box; overflow: hidden; margin: .4rem 0 .2rem; color: #777; font-size: .78em; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+		.recherche-resultat-tags { margin: -.3rem 1.5rem .8rem 0; font-size: .78em; }
+		.recherche-resultat-tags a { display: inline-block; margin: .15rem .35rem .15rem 0; color: #777; text-decoration: none; }
+		.recherche-resultat-tags a:hover { color: #111; text-decoration: underline; }
+		@media screen and (max-width: 767px) { .recherche-resultat { float: none; width: 100%; } .recherche-resultat .lien_article_une { margin: .7rem 1.5rem .7rem 1rem; } .recherche-resultat-tags { margin-left: 1rem; } }
 	</style>
 	<header class="cartouche">
 		<h1 class="h1"><:resultats_recherche:></h1>

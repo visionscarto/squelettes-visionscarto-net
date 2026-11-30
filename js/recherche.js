@@ -35,7 +35,7 @@ async function charger() {
     idField: 'id',
     fields: ['titre', 'texte'],
     processTerm: normaliser,
-    storeFields: ['titre', 'url', 'auteur', 'date', 'lang', 'extrait'],
+    storeFields: ['titre', 'url', 'auteur', 'date', 'lang', 'extrait', 'tags'],
     searchOptions: {
       combineWith: 'AND',
       boost: {titre: 3},
@@ -73,34 +73,49 @@ function message(texte) {
 
 function afficher(resultats) {
   document.querySelector('#loading-spinner')?.setAttribute('hidden', '');
-  const ul = document.createElement('ul');
-  ul.className = 'liste-items';
+  const grille = document.createElement('div');
+  grille.className = 'recherche-resultats';
   for (const resultat of resultats) {
-    const li = document.createElement('li');
-    li.className = 'item recherche-resultat';
+    const carte = document.createElement('article');
+    carte.className = 'recherche-resultat';
     const a = document.createElement('a');
+    a.className = 'lien_article_une lien_recherche';
     a.href = resultat.url || '#';
-    a.textContent = (resultat.titre || 'Article sans titre').replace(/~/g, ' ');
-    li.append(a);
+    const titre = document.createElement('span');
+    titre.className = 'titre';
+    titre.textContent = (resultat.titre || 'Article sans titre').replace(/~/g, ' ');
+    a.append(titre);
     const date = resultat.date ? new Date(resultat.date.replace(' ', 'T') + 'Z') : null;
     const locale = (resultat.lang || 'fr').replace('_', '-');
     const infos = [resultat.auteur, date && !Number.isNaN(date.valueOf()) ? date.toLocaleDateString(locale, {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'}) : '']
       .filter(Boolean);
     if (infos.length) {
-      const small = document.createElement('small');
-      small.className = 'recherche-resultat-meta';
-      small.textContent = infos.join(' · ');
-      li.append(small);
+      const meta = document.createElement('span');
+      meta.className = 'infos';
+      meta.textContent = infos.join(' · ');
+      a.append(meta);
     }
     if (resultat.extrait) {
       const extrait = document.createElement('p');
       extrait.className = 'recherche-resultat-extrait';
-      extrait.textContent = resultat.extrait;
-      li.append(extrait);
+      extrait.textContent = resultat.extrait.slice(0, 110).replace(/~+/g, ' ') + (resultat.extrait.length > 110 ? '…' : '');
+      a.append(extrait);
     }
-    ul.append(li);
+    carte.append(a);
+    if (resultat.tags?.length) {
+      const tags = document.createElement('div');
+      tags.className = 'recherche-resultat-tags';
+      for (const tag of resultat.tags) {
+        const lien = document.createElement('a');
+        lien.href = tag.url;
+        lien.textContent = `#${tag.label}`;
+        tags.append(lien);
+      }
+      carte.append(tags);
+    }
+    grille.append(carte);
   }
-  conteneur.replaceChildren(ul);
+  conteneur.replaceChildren(grille);
 }
 
 function demoterPagesTechniques(resultats) {
