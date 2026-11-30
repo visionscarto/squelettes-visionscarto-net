@@ -5,6 +5,9 @@
 	<style>
 		#loading-spinner.spinner:not([hidden]) { display: block; animation: recherche-rotation 1.2s linear infinite; }
 		@keyframes recherche-rotation { to { transform: rotate(360deg); } }
+		.recherche-champ { position: relative; }
+		.recherche-champ .search-input { padding-right: 3.2rem; }
+		.recherche-champ kbd { position: absolute; top: 50%; right: .2rem; transform: translateY(-50%); padding: .12rem .35rem; border: 1px solid #ccc; border-radius: 3px; color: #777; font: .75rem nitti-grotesk, roboto, Verdana, sans-serif; line-height: 1.2; }
 		.recherche-resultats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; row-gap: .15rem; }
 		.recherche-resultat { min-width: 0; min-height: 0; padding: .4rem 0 .5rem; }
 		.content article.recherche-resultat > *:not(.fullwidth) > *:not(.fullwidth) { margin-left: 0; max-width: none; padding-right: 0; }
@@ -24,7 +27,10 @@
 		<h1 class="h1"><:resultats_recherche:></h1>
 	</header>
     <form class="search-form" action="#" method="get" style="margin:1rem 0;">
-        <input type="search" name="recherche" class="search-input" placeholder="Recherche…" />
+        <div class="recherche-champ">
+            <input type="search" name="recherche" class="search-input" placeholder="Recherche…" />
+            <kbd aria-hidden="true">⌘K</kbd>
+        </div>
     </form>
     <div id="loading-spinner" class="spinner" aria-live="polite" aria-label="Chargement de l’index de recherche" style="font-size:2rem; text-align:center; margin:1rem 0;">&#x21bb;</div>
 <section id="search-results"></section>
