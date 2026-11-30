@@ -15,11 +15,11 @@ let minuterieSaisie;
 const formulaire = document.querySelector('.search-form');
 formulaire?.addEventListener('submit', (event) => {
   event.preventDefault();
-  const valeur = event.currentTarget.elements.recherche.value.trim();
+  const valeur = event.currentTarget.elements.recherche.value;
   location.hash = encodeURIComponent(valeur);
 });
 formulaire?.elements.recherche.addEventListener('input', (event) => {
-  const valeur = event.currentTarget.value.trim();
+  const valeur = event.currentTarget.value;
   history.replaceState(null, '', location.pathname + location.search + (valeur ? '#' + encodeURIComponent(valeur) : ''));
   clearTimeout(minuterieSaisie);
   minuterieSaisie = setTimeout(chercher, 150);
@@ -57,9 +57,9 @@ function requete() {
   }
   const brut = location.hash.slice(1);
   try {
-    return decodeURIComponent(brut).trim();
+    return decodeURIComponent(brut);
   } catch {
-    return brut.trim();
+    return brut;
   }
 }
 
@@ -83,7 +83,7 @@ function afficher(resultats) {
     a.href = resultat.url || '#';
     const titre = document.createElement('span');
     titre.className = 'recherche-resultat-titre';
-    titre.textContent = (resultat.titre || 'Article sans titre').replace(/~/g, ' ');
+    titre.textContent = (resultat.titre || 'Article sans titre').replace(/~/g, ' ').replace(/[\t\r\n ]+/g, ' ').trim();
     a.append(titre);
     const date = resultat.date ? new Date(resultat.date.replace(' ', 'T') + 'Z') : null;
     const locale = (resultat.lang || 'fr').replace('_', '-');
@@ -98,7 +98,7 @@ function afficher(resultats) {
     if (resultat.extrait) {
       const extrait = document.createElement('span');
       extrait.className = 'recherche-resultat-extrait';
-      extrait.textContent = resultat.extrait.slice(0, 110).replace(/~+/g, ' ') + (resultat.extrait.length > 110 ? '…' : '');
+      extrait.textContent = resultat.extrait.slice(0, 110).replace(/~+/g, ' ').replace(/[\t\r\n ]+/g, ' ').trim() + (resultat.extrait.length > 110 ? '…' : '');
       a.append(extrait);
     }
     carte.append(a);
@@ -126,8 +126,11 @@ function demoterPagesTechniques(resultats) {
 }
 
 async function chercher() {
-  const q = requete();
-  for (const champ of document.querySelectorAll('input[name="recherche"]')) champ.value = q;
+  const saisie = requete();
+  const q = saisie.trim();
+  for (const champ of document.querySelectorAll('input[name="recherche"]')) {
+    if (champ !== document.activeElement) champ.value = saisie;
+  }
   if (!q) {
     conteneur.replaceChildren();
     document.querySelector('#loading-spinner')?.setAttribute('hidden', '');
@@ -137,7 +140,7 @@ async function chercher() {
     index ??= charger();
     const recherche = await index;
     // une autre recherche a pu partir pendant le chargement
-    if (q !== requete()) return;
+    if (q !== requete().trim()) return;
     let resultats = recherche.search(q);
     // faute de frappe : une lettre fausse sur cinq tolérée, seulement si la recherche exacte ne
     // trouve rien (sinon « fellow » trouverait aussi « yellow »)
