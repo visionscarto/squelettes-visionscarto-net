@@ -259,6 +259,7 @@ function recherche_index_nettoyer_texte($text) {
 	$text = mb_scrub($text, 'UTF-8');
 	$text = preg_replace(',\\<(img|doc|emb|image|video|audio|son|text|carte|map)\\d+[^>]*\\>,i', ' ', $text) ?? $text;
 	$text = preg_replace(',\\<(code|cadre|math|script|style)\\b.*?\\</\\1\\>,is', ' ', $text) ?? $text;
+	$text = preg_replace('~<br\\b[^>]*>~i', ' ', $text) ?? $text;
 	$text = preg_replace(',\\[([^\\[\\]]*?)-\\>[^\\]]*\\],', '$1', $text) ?? $text;
 	$text = preg_replace('~\\[[a-z]{2,3}(_[a-z]+)?\\]~i', ' ', $text) ?? $text;
 	$text = str_replace(['{{{', '}}}', '{{', '}}', '{', '}', '[[', ']]', '|', '~'], ' ', $text);
