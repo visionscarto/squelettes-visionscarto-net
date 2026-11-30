@@ -245,6 +245,7 @@ function recherche_index_nettoyer_titre($title) {
 	}
 	$title = preg_replace('~<[^>]*>~u', ' ', $title) ?? $title;
 	$title = html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+	$title = str_replace('~', ' ', $title);
 	return trim(preg_replace('/\\s+/u', ' ', $title) ?? $title);
 }
 

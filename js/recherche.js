@@ -67,7 +67,7 @@ function afficher(resultats) {
     li.className = 'item recherche-resultat';
     const a = document.createElement('a');
     a.href = resultat.url || '#';
-    a.textContent = resultat.titre || 'Article sans titre';
+    a.textContent = (resultat.titre || 'Article sans titre').replace(/~/g, ' ');
     li.append(a);
     const date = resultat.date ? new Date(resultat.date.replace(' ', 'T') + 'Z') : null;
     const locale = (resultat.lang || 'fr').replace('_', '-');
@@ -92,7 +92,7 @@ function afficher(resultats) {
 
 function demoterPagesTechniques(resultats) {
   for (const resultat of resultats) {
-    if (/\/(?:sitemap|plan-du-site|guide-de-styles|404-page-introuvable)(?:[/?#]|$)/i.test(resultat.url || '')) resultat.score *= 0.1;
+    if (/\/(?:sitemap|plan-du-site|guide-de-styles|404-page-introuvable|qui)(?:[/?#]|$)/i.test(resultat.url || '')) resultat.score *= 0.1;
   }
   return resultats.sort((a, b) => b.score - a.score);
 }
