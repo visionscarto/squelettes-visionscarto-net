@@ -90,6 +90,13 @@ function afficher(resultats) {
   conteneur.replaceChildren(ul);
 }
 
+function demoterPagesTechniques(resultats) {
+  for (const resultat of resultats) {
+    if (/\/(?:sitemap|plan-du-site|guide-de-styles|404-page-introuvable)(?:[/?#]|$)/i.test(resultat.url || '')) resultat.score *= 0.1;
+  }
+  return resultats.sort((a, b) => b.score - a.score);
+}
+
 async function chercher() {
   const q = requete();
   for (const champ of document.querySelectorAll('input[name="recherche"]')) champ.value = q;
@@ -111,6 +118,7 @@ async function chercher() {
       // Keep typo-tolerant matches well below any exact or prefix match.
       for (const resultat of resultats) resultat.score *= 0.05;
     }
+    resultats = demoterPagesTechniques(resultats);
     if (resultats.length) afficher(resultats);
     else message((options.aucun || 'Aucun résultat pour « @q@ ».').replace('@q@', q));
   } catch (err) {
