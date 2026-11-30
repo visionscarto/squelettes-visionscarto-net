@@ -161,6 +161,10 @@ RewriteRule ^sitemap[.]xml$      spip.php?page=sitemap.xml [QSA,L]
 	ExpiresByType text/html  "access plus 0 seconds"
 </IfModule>
 
+<IfModule mod_deflate.c>
+	AddOutputFilterByType DEFLATE application/json
+</IfModule>
+
 #################################
 # gestion des erreurs 404
 # voir https://www.spip.net/fr_article3226.html
