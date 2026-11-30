@@ -79,10 +79,10 @@ function afficher(resultats) {
     const carte = document.createElement('article');
     carte.className = 'recherche-resultat';
     const a = document.createElement('a');
-    a.className = 'lien_article_une lien_recherche';
+    a.className = 'recherche-resultat-lien';
     a.href = resultat.url || '#';
     const titre = document.createElement('span');
-    titre.className = 'titre';
+    titre.className = 'recherche-resultat-titre';
     titre.textContent = (resultat.titre || 'Article sans titre').replace(/~/g, ' ');
     a.append(titre);
     const date = resultat.date ? new Date(resultat.date.replace(' ', 'T') + 'Z') : null;
@@ -91,12 +91,12 @@ function afficher(resultats) {
       .filter(Boolean);
     if (infos.length) {
       const meta = document.createElement('span');
-      meta.className = 'infos';
+      meta.className = 'recherche-resultat-meta';
       meta.textContent = infos.join(' · ');
       a.append(meta);
     }
     if (resultat.extrait) {
-      const extrait = document.createElement('p');
+      const extrait = document.createElement('span');
       extrait.className = 'recherche-resultat-extrait';
       extrait.textContent = resultat.extrait.slice(0, 110).replace(/~+/g, ' ') + (resultat.extrait.length > 110 ? '…' : '');
       a.append(extrait);
