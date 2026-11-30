@@ -11,6 +11,12 @@ const options = script ? script.dataset : {};
 const conteneur = document.querySelector('#search-results');
 let index = null;
 
+document.querySelector('.search-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const valeur = event.currentTarget.elements.recherche.value.trim();
+  location.hash = encodeURIComponent(valeur);
+});
+
 // minuscules et sans accents : « Écologie » trouve « ecologie »
 const normaliser = (mot) => mot.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
