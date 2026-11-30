@@ -3,6 +3,18 @@ var pos_gauche = 0;
 var margin_left_init = 0;
 
 $(document).ready(function() {
+	document.addEventListener("keydown", function(event) {
+		if (event.metaKey && event.key.toLowerCase() === "k") {
+			event.preventDefault();
+			$("#activer_menu").prop("checked", true);
+			requestAnimationFrame(function() {
+				const champ = document.querySelector("#menu input[name='recherche']");
+				champ?.focus();
+				champ?.select();
+			});
+		}
+	}, true);
+
 	$("#menu").on("touchstart MSPointerDown pointerdown", function(e) {
 	
 		var event = e.originalEvent;

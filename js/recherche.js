@@ -24,7 +24,6 @@ formulaire?.elements.recherche.addEventListener('input', (event) => {
   clearTimeout(minuterieSaisie);
   minuterieSaisie = setTimeout(chercher, 150);
 });
-
 // minuscules et sans accents : « Écologie » trouve « ecologie »
 const normaliser = (mot) => mot.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
