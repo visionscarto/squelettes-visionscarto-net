@@ -173,8 +173,8 @@ function recherche_generer_index_minisearch() {
 		}
 		$complete = $state['complete'] && $state['tagsComplete'];
 		recherche_ecrire_json_atomique($stateFile, $state);
-		// While rebuilding, keep serving the previous complete index.
-		if ($complete || !is_readable($indexFile)) {
+		// While rebuilding, keep serving the previous complete index, if there is one.
+		if ($complete || !isset($GLOBALS['meta']['recherche_index']) || !is_readable($indexFile)) {
 			recherche_index_ecrire_json($indexFile, $state);
 		}
 		if ($complete) {
