@@ -1,7 +1,32 @@
 <?php
 if (!defined('_ECRIRE_INC_VERSION')) return;
 
-/** Add one batch of published articles to the MiniSearch index. */
+/**
+ * Background job (SPIP job queue), queued by recherche.json: add one batch of articles
+ * to the index, then queue itself again until the index is complete.
+ */
+function recherche_index_tache() {
+	include_spip('inc/texte'); // propre()
+	include_fichiers_fonctions(); // mes_fonctions.php: get_tags(), url_tag()
+	try {
+		$complete = recherche_generer_index_minisearch();
+	} catch (Throwable $e) {
+		spip_log('Search index refresh failed: ' . $e->getMessage(), 'recherche' . _LOG_ERREUR);
+		return 0;
+	}
+	if ($complete === false) {
+		// A future date: with $time = 0, SPIP would count the running job as a duplicate.
+		job_queue_add('recherche_index_tache', 'Index de recherche', [], 'recherche.json_fonctions', true, time() + 1);
+	}
+	return 1;
+}
+
+/**
+ * Add one batch of published articles to the MiniSearch index.
+ *
+ * @return bool|null true when the index is complete, false when batches remain,
+ *     null when another process holds the lock.
+ */
 function recherche_generer_index_minisearch() {
 	if (function_exists('ini_set')) {
 		@ini_set('memory_limit', '256M');
@@ -17,7 +42,7 @@ function recherche_generer_index_minisearch() {
 	}
 	if (!flock($lock, LOCK_EX | LOCK_NB)) {
 		fclose($lock);
-		return;
+		return null;
 	}
 
 	try {
@@ -34,8 +59,9 @@ function recherche_generer_index_minisearch() {
 		}
 		$state['tagsLastId'] = (int)($state['tagsLastId'] ?? 0);
 		$state['tagsComplete'] = (bool)($state['tagsComplete'] ?? false);
-		if ($state['complete'] && $state['tagsComplete']) {
-			return;
+		if ($state['complete'] && $state['tagsComplete'] && is_readable($indexFile)) {
+			recherche_index_marquer_complet($sourceModif);
+			return true;
 		}
 
 		$batchSize = 30;
@@ -145,12 +171,26 @@ function recherche_generer_index_minisearch() {
 		if (count($rows) < $batchSize) {
 			$state['complete'] = true;
 		}
+		$complete = $state['complete'] && $state['tagsComplete'];
 		recherche_ecrire_json_atomique($stateFile, $state);
-		recherche_index_ecrire_json($indexFile, $state);
+		// While rebuilding, keep serving the previous complete index.
+		if ($complete || !is_readable($indexFile)) {
+			recherche_index_ecrire_json($indexFile, $state);
+		}
+		if ($complete) {
+			recherche_index_marquer_complet($sourceModif);
+		}
+		return $complete;
 	} finally {
 		flock($lock, LOCK_UN);
 		fclose($lock);
 	}
+}
+
+/** Record which site version the served index reflects (read by recherche.json). */
+function recherche_index_marquer_complet($sourceModif) {
+	include_spip('inc/meta');
+	ecrire_meta('recherche_index', $sourceModif, 'non');
 }
 
 function recherche_index_nouvel_etat($sourceModif) {

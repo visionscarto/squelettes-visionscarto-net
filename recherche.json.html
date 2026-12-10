@@ -1,16 +1,16 @@
 #CACHE{86400,cache-client}
 #HTTP_HEADER{Content-Type: application/json; charset=utf-8}
 <?php
-if (function_exists('recherche_generer_index_minisearch')) {
-	try {
-		recherche_generer_index_minisearch();
-	} catch (Throwable $e) {
-		// Keep the public endpoint available if the index cannot be refreshed.
-		spip_log('Search index refresh failed: ' . $e->getMessage(), 'recherche' . _LOG_ERREUR);
-	}
+// Ce code s'exécute à chaque affichage, même depuis le cache. Dans ce cas, SPIP ne charge
+// pas recherche.json_fonctions.php : l'index est construit par une tâche de fond.
+$indexFile = _DIR_TMP . 'recherche_index_full.json';
+if (
+	!is_readable($indexFile)
+	|| ($GLOBALS['meta']['recherche_index'] ?? '') !== ($GLOBALS['meta']['derniere_modif'] ?? '')
+) {
+	job_queue_add('recherche_index_tache', 'Index de recherche', [], 'recherche.json_fonctions', true);
 }
 
-$indexFile = _DIR_TMP . 'recherche_index_full.json';
 if (!is_readable($indexFile)) {
 	$indexFile = _DIR_TMP . 'recherche_index_100.json';
 }
