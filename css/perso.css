@@ -3,8 +3,7 @@
 }
 
 article {
-    background-color: white;
-    min-height: 100vh;
+	background-color: white;
 }
 
 article > *:not(.fullwidth) > *:not(.fullwidth) {
@@ -933,8 +932,7 @@ section.articles_secondaires + section.articles_secondaires {
 	border-top: 1px solid #ccc;
 }
 section.articles_secondaires_article {
-    background-color: white;
-    min-height: 100vh;
+	background-color: #ddd;
 }
 
 a.lien_article_une .coll_carto {
