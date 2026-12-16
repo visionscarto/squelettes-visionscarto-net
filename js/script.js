@@ -12,7 +12,7 @@ $(function() {
 		if ($(this).children().length) $(this).prop('hidden', false);
 	});
 
-  $('.content a').filter(function() { return $('img', this).size(); }).addClass('aimg');
+  $('.content a').filter(function() { return $('img', this).length; }).addClass('aimg');
 
   // resize embedded videos
   $('article').fitVids();
