@@ -1,0 +1,436 @@
+// Justification du chapô et du texte des articles avec fast-justify
+// (https://github.com/aidenybai/fast-justify) : les coupures de chaque
+// paragraphe sont choisies ensemble, avec l'algorithme de Knuth et Plass.
+//
+// Le balisage des paragraphes (liens, italiques, appels de notes) est gardé.
+// Le script découpe les nœuds texte aux fins de ligne, enveloppe chaque
+// morceau dans un <span class="fj"> qui porte l'espacement de sa ligne, et
+// ajoute un <br class="fj"> à chaque fin de ligne.
+import { addHyphenation, breakLines, prepare } from "./fast-justify/index.js";
+
+const PARAGRAPHES = [
+  "article > section.chapo > p",
+  "article > section.texte > p",
+  "article > section.texte > blockquote > p",
+].join(", ");
+
+// éléments en ligne qu'un paragraphe peut contenir ; avec un autre élément
+// (image, formulaire…), le paragraphe reste tel quel
+const EN_LIGNE = new Set([
+  "A", "ABBR", "ACRONYM", "B", "BDI", "BIG", "BR", "CITE", "CODE", "DEL", "DFN", "EM", "I",
+  "INS", "KBD", "MARK", "Q", "S", "SAMP", "SMALL", "SPAN", "STRONG", "SUB", "SUP", "TIME",
+  "U", "VAR",
+]);
+
+// motifs de césure : anglais et espagnol fournis par fast-justify,
+// français tiré du paquet hyphen (js/fast-justify/francais.js)
+const CESURES = {
+  en: () => import("./fast-justify/english.js"),
+  es: () => import("./fast-justify/spanish.js"),
+  fr: () => import("./fast-justify/francais.js"),
+};
+
+const style = document.createElement("style");
+style.textContent = `
+  p.fj-mesure { font-variant-ligatures: none; }
+  p.fj-p { white-space: nowrap; text-align: left; }
+  .fj-sonde { position: absolute; visibility: hidden; white-space: pre; }
+  .fj-sonde.fj-capitales { font-variant-caps: small-caps; }
+  .fj-ligne { display: flow-root; }
+  .fj-trait::after { content: "-"; }
+`;
+document.head.append(style);
+
+// largeurs mesurées, par style puis par texte
+const largeurs = new Map();
+
+export const stats = {};
+
+// lignes rendues au dernier passage : { p, ligne, cible, spans, dernier }
+let lignesRendues = [];
+
+const nombre = (valeur) => parseFloat(valeur) || 0;
+
+// remet le paragraphe dans son état d'origine
+const defaire = (p) => {
+  for (const element of p.querySelectorAll("br.fj, .fj-trait")) element.remove();
+  for (const span of p.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
+  p.classList.remove("fj-p", "fj-mesure");
+  p.normalize();
+};
+
+// nœuds texte du paragraphe, en segments séparés par les <br> d'origine ;
+// null si le paragraphe contient un élément qui n'est pas du texte en ligne
+const collecter = (p) => {
+  const segments = [[]];
+  const parcours = document.createTreeWalker(p, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let noeud = parcours.nextNode(); noeud; noeud = parcours.nextNode()) {
+    if (noeud.nodeType === Node.TEXT_NODE) {
+      if (noeud.data) segments.at(-1).push(noeud);
+    } else if (noeud.tagName === "BR") {
+      segments.push([]);
+    } else if (!EN_LIGNE.has(noeud.tagName) || getComputedStyle(noeud).display !== "inline") {
+      return null;
+    }
+  }
+  return segments.filter((noeuds) => noeuds.some((noeud) => /\S/.test(noeud.data)));
+};
+
+// vrai si la boîte de l'élément en ligne ajoute de la largeur à son texte
+const aDesBords = (element) => {
+  const s = getComputedStyle(element);
+  return ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth", "marginLeft", "marginRight"]
+    .some((propriete) => nombre(s[propriete]) !== 0)
+    || ["::before", "::after"].some((pseudo) => !["none", "normal"].includes(getComputedStyle(element, pseudo).content));
+};
+
+// pourquoi un paragraphe n'est pas justifié, ou null s'il peut l'être
+const raisonIgnorer = (p, calcule, segments) => {
+  if (!["start", "left", "justify"].includes(calcule.textAlign)) return "alignement";
+  // fast-justify ne gère que le texte de gauche à droite
+  if (calcule.direction !== "ltr") return "direction";
+  if (segments === null) return "contenu";
+  if (segments.length === 0) return "vide";
+  // paragraphe entièrement en gras ou en grand : un intertitre, pas du texte courant
+  const enGras = (noeud) => p.contains(noeud.parentElement.closest("b, strong, big"));
+  if (segments.flat().every((noeud) => !/\S/.test(noeud.data) || enGras(noeud))) return "intertitre";
+  return null;
+};
+
+export const justifier = async () => {
+  const debut = performance.now();
+  Object.assign(stats, { paragraphes: 0, ignores: {}, erreurs: 0, lignes: 0, lignesRelachees: 0 });
+  const ignorer = (raison) => (stats.ignores[raison] = (stats.ignores[raison] ?? 0) + 1);
+
+  const elements = [...document.querySelectorAll(PARAGRAPHES)];
+  for (const p of elements) defaire(p);
+  lignesRendues = [];
+
+  // flottants (documents à gauche ou à droite) qui peuvent raccourcir des lignes
+  const rectsFlottants = [...document.querySelectorAll("article > section.chapo *, article > section.texte *")]
+    .filter((element) => !element.closest("p") && getComputedStyle(element).float !== "none")
+    .map((element) => element.getBoundingClientRect());
+
+  // 1. paragraphes à justifier
+  const paragraphes = [];
+  for (const p of elements) {
+    const calcule = getComputedStyle(p);
+    const segments = collecter(p);
+    const raison = raisonIgnorer(p, calcule, segments);
+    if (raison) {
+      ignorer(raison);
+      continue;
+    }
+    const rect = p.getBoundingClientRect();
+    paragraphes.push({
+      p,
+      noeuds: segments,
+      langue: (p.closest("[lang]")?.lang ?? "").slice(0, 2),
+      largeur: rect.width - nombre(calcule.paddingLeft) - nombre(calcule.paddingRight)
+        - nombre(calcule.borderLeftWidth) - nombre(calcule.borderRightWidth),
+      flottant: rectsFlottants.some(
+        (r) => r.top < rect.bottom && r.bottom > rect.top && r.left < rect.right && r.right > rect.left,
+      ),
+      hauteurLigne: nombre(calcule.lineHeight) || 1.2 * nombre(calcule.fontSize),
+      // première ligne en petites capitales (h2 + p:first-line dans perso.css)
+      capitales: getComputedStyle(p, "::first-line").fontVariantCaps === "small-caps",
+    });
+  }
+
+  const cesures = {};
+  for (const langue of new Set(paragraphes.map(({ langue }) => langue))) {
+    if (CESURES[langue]) cesures[langue] = (await CESURES[langue]()).hyphenate;
+  }
+
+  // 2. un style par combinaison de propriétés qui changent la largeur du texte
+  const cles = new Map();
+  const modeles = new Map();
+  const cle = (element) => {
+    let valeur = cles.get(element);
+    if (valeur === undefined) {
+      const s = getComputedStyle(element);
+      valeur = [s.fontStyle, s.fontVariant, s.fontWeight, s.fontStretch, s.fontSize, s.fontFamily,
+        s.letterSpacing, s.wordSpacing, s.textTransform, s.fontFeatureSettings, s.fontKerning].join("|");
+      cles.set(element, valeur);
+      if (!modeles.has(valeur)) modeles.set(valeur, element);
+    }
+    return valeur;
+  };
+  // éléments dont la boîte ajoute de la largeur au texte (marges, bordures,
+  // contenu généré comme l'icône des liens externes), et le dernier nœud texte
+  // de chacun : son dernier mot porte cette largeur en plus
+  const bords = new Map();
+  for (const paragraphe of paragraphes) {
+    paragraphe.p.classList.add("fj-mesure");
+    const noeuds = paragraphe.noeuds.flat();
+    for (const element of paragraphe.p.querySelectorAll("*")) {
+      if (element.tagName === "BR" || !aDesBords(element)) continue;
+      const dernier = noeuds.findLast((noeud) => element.contains(noeud) && /\S/.test(noeud.data));
+      if (dernier) bords.set(dernier, [...(bords.get(dernier) ?? []), element]);
+    }
+    paragraphe.segments = paragraphe.noeuds.map((noeuds) => ({
+      noeuds,
+      runs: noeuds.flatMap((noeud) => {
+        const style = cle(noeud.parentElement);
+        if (!bords.has(noeud)) return [{ text: noeud.data, style }];
+        const [, avant, mot, apres] = noeud.data.match(/^([\s\S]*?)(\S+)(\s*)$/);
+        // endEdge est rempli après la mesure
+        const run = { kind: "unbreakable", text: mot, style, endEdge: 0, elements: bords.get(noeud) };
+        return [avant && { text: avant, style }, run, apres && { text: apres, style }].filter(Boolean);
+      }),
+    }));
+  }
+
+  // 3. mesure de tous les textes demandés, en une seule mise en page :
+  // une sonde invisible par texte, dans un élément du même style
+  const preparer = (segment, langue, mesure) => {
+    const prepare_ = prepare(segment.runs, mesure);
+    return cesures[langue] ? addHyphenation(prepare_, cesures[langue], mesure) : prepare_;
+  };
+  const demandes = new Map();
+  for (const { segments, langue } of paragraphes) {
+    for (const segment of segments) {
+      preparer(segment, langue, (texte, cle_) => {
+        if (!largeurs.get(cle_)?.has(texte)) {
+          if (!demandes.has(cle_)) demandes.set(cle_, new Set());
+          demandes.get(cle_).add(texte);
+        }
+        return 1;
+      });
+    }
+  }
+  const sonde = (parent, texte, classe = "") => {
+    const span = document.createElement("span");
+    span.className = `fj-sonde ${classe}`;
+    span.textContent = texte;
+    parent.append(span);
+    return span;
+  };
+  const sondes = [];
+  for (const [cle_, textes] of demandes) {
+    for (const texte of textes) sondes.push([cle_, texte, sonde(modeles.get(cle_), texte)]);
+  }
+  // rapport de largeur entre petites capitales et minuscules, sur le début du paragraphe
+  const sondesCapitales = paragraphes.filter(({ capitales }) => capitales).map((paragraphe) => {
+    const texte = paragraphe.p.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
+    return [paragraphe, sonde(paragraphe.p, texte), sonde(paragraphe.p, texte, "fj-capitales")];
+  });
+  for (const [cle_, texte, span] of sondes) {
+    if (!largeurs.has(cle_)) largeurs.set(cle_, new Map());
+    largeurs.get(cle_).set(texte, span.getBoundingClientRect().width);
+  }
+  // largeur d'une copie vide de l'élément : marges intérieures, bordures et contenu généré
+  const sondesBords = [...new Set([...bords.values()].flat())].map((element) => {
+    const copie = element.cloneNode(false);
+    copie.removeAttribute("id");
+    copie.classList.add("fj-sonde");
+    element.after(copie);
+    return [element, copie];
+  });
+  for (const [paragraphe, minuscules, capitales] of sondesCapitales) {
+    paragraphe.rapportCapitales = capitales.getBoundingClientRect().width / minuscules.getBoundingClientRect().width || 1;
+  }
+  const largeursBords = new Map(sondesBords.map(([element, copie]) => {
+    const s = getComputedStyle(element);
+    return [element, copie.getBoundingClientRect().width + nombre(s.marginLeft) + nombre(s.marginRight)];
+  }));
+  for (const { segments } of paragraphes) {
+    for (const run of segments.flatMap(({ runs }) => runs)) {
+      if (run.elements) run.endEdge = run.elements.reduce((total, element) => total + largeursBords.get(element), 0);
+    }
+  }
+  for (const span of document.querySelectorAll(".fj-sonde")) span.remove();
+  stats.sondes = sondes.length;
+
+  // 4. coupures et rendu ; un paragraphe à côté d'un flottant est traité
+  // après les autres, avec la largeur de chacune de ses lignes
+  const traiter = (paragraphe, largeursLignes) => {
+    try {
+      const lignes = paragraphe.segments.map((segment) => {
+        segment.prepare = preparer(segment, paragraphe.langue, (texte, cle_) => largeurs.get(cle_).get(texte));
+        // largeur de chaque ligne ; la dernière vaut pour les lignes suivantes
+        const cibles = largeursLignes.length ? largeursLignes : [paragraphe.largeur];
+        // première ligne en petites capitales : plus courte d'autant que les capitales sont plus larges
+        // (breakLines répète la dernière largeur : la largeur normale doit suivre)
+        const largeursSolveur = segment === paragraphe.segments[0] && paragraphe.capitales
+          ? [cibles[0] / paragraphe.rapportCapitales, ...(cibles.length > 1 ? cibles.slice(1) : cibles)]
+          : cibles;
+        const resultat = breakLines(segment.prepare, largeursSolveur).lines;
+        const lignesSegment = resultat.map((ligne, i) => ({ ligne, cible: cibles[Math.min(i, cibles.length - 1)] }));
+        largeursLignes = cibles.slice(resultat.length);
+        return lignesSegment;
+      });
+      rendre(paragraphe, lignes);
+      stats.paragraphes++;
+    } catch (erreur) {
+      defaire(paragraphe.p);
+      lignesRendues = lignesRendues.filter(({ p }) => p !== paragraphe.p);
+      stats.erreurs++;
+      console.error("justifier", paragraphe.p, erreur);
+    }
+  };
+  for (const paragraphe of paragraphes.filter(({ flottant }) => !flottant)) traiter(paragraphe, []);
+  for (const paragraphe of paragraphes.filter(({ flottant }) => flottant)) {
+    // un bloc flow-root par ligne prend la largeur que les flottants laissent à cette ligne
+    const { p, largeur, hauteurLigne } = paragraphe;
+    const blocs = Array.from({ length: Math.ceil(p.getBoundingClientRect().height / hauteurLigne) + 4 }, () => {
+      const bloc = document.createElement("span");
+      bloc.className = "fj-ligne";
+      bloc.style.height = `${hauteurLigne}px`;
+      return bloc;
+    });
+    p.prepend(...blocs);
+    // une ligne sans place à côté d'un flottant passe dessous
+    const largeursLignes = blocs
+      .map((bloc) => Math.min(largeur, bloc.getBoundingClientRect().width))
+      .filter((l) => l > 4 * hauteurLigne);
+    for (const bloc of blocs) bloc.remove();
+    traiter(paragraphe, largeursLignes);
+  }
+
+  // 5. une première ligne en petites capitales est mesurée une fois rendue,
+  // et son espacement des mots ajusté pour qu'elle finisse à la marge
+  const aCorriger = lignesRendues.filter(({ p, spans }) => p.matches(".fj-p") && spans[0] === p.querySelector("span.fj"))
+    .filter(({ p }) => paragraphes.find((paragraphe) => paragraphe.p === p)?.capitales);
+  const corrections = aCorriger.map((ligne) => [ligne, ecart(ligne)]);
+  for (const [{ spans, ligne }, valeur] of corrections) {
+    const espaces = (spans.map((span) => span.textContent).join("").trim().match(/[  ]+/g) ?? []).length;
+    if (espaces === 0 || ligne.isLast) continue;
+    for (const span of spans) span.style.wordSpacing = `${nombre(span.style.wordSpacing) - valeur / espaces}px`;
+  }
+
+  stats.flottants = paragraphes.filter(({ flottant }) => flottant).length;
+  stats.duree = Math.round(performance.now() - debut);
+  return stats;
+};
+
+// écart en px entre la fin rendue d'une ligne et la fin prévue
+// (largeur de la ligne, plus la ponctuation qui dépasse) ; la fin rendue
+// comprend la boîte des éléments qui se ferment sur la ligne (icône des liens)
+const ecart = ({ p, ligne, cible, spans, dernier }) => {
+  const debut = spans[0].getBoundingClientRect().left + ligne.startHang;
+  const bas = [...dernier.getClientRects()].at(-1);
+  let fin = bas.right;
+  for (let element = dernier.parentElement; element !== p; element = element.parentElement) {
+    const rect = [...element.getClientRects()].at(-1);
+    if (Math.abs(rect.bottom - bas.bottom) < bas.height / 2) fin = Math.max(fin, rect.right);
+  }
+  return fin - debut - cible - ligne.endHang;
+};
+
+// pour les tests
+export const ecarts = () =>
+  lignesRendues.map((rendue) => ({
+    ecart: ecart(rendue),
+    cible: rendue.cible,
+    largeur: rendue.ligne.width,
+    debut: rendue.spans[0].getBoundingClientRect().left,
+    derniere: rendue.ligne.isLast,
+    relachee: rendue.ligne.isRelaxed,
+    espaceMots: rendue.ligne.wordSpacing,
+    premiereApresIntertitre: rendue.spans[0] === rendue.p.querySelector("span.fj") && rendue.p.matches("h2 + p"),
+  }));
+
+const retourALaLigne = () => {
+  const br = document.createElement("br");
+  br.className = "fj";
+  return br;
+};
+
+const rendre = ({ p, segments }, lignesParSegment) => {
+  p.classList.add("fj-p");
+  segments.forEach(({ noeuds, prepare: pr }, index) => {
+    const lignes = lignesParSegment[index];
+    stats.lignes += lignes.length;
+    stats.lignesRelachees += lignes.filter(({ ligne }) => ligne.isRelaxed).length;
+    // début et fin de chaque ligne dans le texte du segment
+    const bornes = lignes.map(({ ligne }) => [
+      pr.starts[ligne.start] + (ligne.startOffset ?? 0),
+      pr.starts[ligne.end - 1] + (ligne.endOffset ?? pr.words[ligne.end - 1].length),
+    ]);
+    const rendues = lignes.map((l) => ({ p, ...l, spans: [] }));
+    let i = 0;
+    let fin = 0;
+    // une ligne vient de finir : un <br> est à placer avant la suivante
+    let retour = false;
+    for (const noeud of noeuds) {
+      const debut = fin;
+      fin += noeud.data.length;
+      const base = getComputedStyle(noeud.parentElement);
+      const morceaux = [];
+      let position = debut;
+      while (position < fin) {
+        if (i >= lignes.length || position < bornes[i][0]) {
+          // espace entre deux lignes, ou avant la première
+          const suite = i >= lignes.length ? fin : Math.min(fin, bornes[i][0]);
+          morceaux.push(document.createTextNode(noeud.data.slice(position - debut, suite - debut)));
+          position = suite;
+          // le <br> va après l'espace entre deux lignes, souvent hors des éléments :
+          // un lien qui finit la ligne se ferme (avec son icône) avant le retour à la ligne
+          if (retour && i < lignes.length && position === bornes[i][0]) {
+            morceaux.push(retourALaLigne());
+            retour = false;
+          }
+          continue;
+        }
+        const { ligne } = lignes[i];
+        const suite = Math.min(fin, bornes[i][1]);
+        // coupure sans espace (césure) : le <br> suit le trait d'union
+        if (retour) {
+          morceaux.push(retourALaLigne());
+          retour = false;
+        }
+        if (suite > position) {
+          const span = document.createElement("span");
+          span.className = "fj";
+          span.textContent = noeud.data.slice(position - debut, suite - debut);
+          span.style.wordSpacing = `${nombre(base.wordSpacing) + ligne.wordSpacing}px`;
+          span.style.letterSpacing = `${nombre(base.letterSpacing) + ligne.letterSpacing}px`;
+          if (position === bornes[i][0] && ligne.startHang) span.style.marginLeft = `${-ligne.startHang}px`;
+          rendues[i].spans.push(span);
+          rendues[i].dernier = span;
+          morceaux.push(span);
+        }
+        position = suite;
+        if (position === bornes[i][1]) {
+          if (i < lignes.length - 1 && ligne.isHyphenated) {
+            const trait = document.createElement("span");
+            trait.className = "fj-trait";
+            trait.setAttribute("aria-hidden", "true");
+            rendues[i].dernier = trait;
+            morceaux.push(trait);
+          }
+          retour = i < lignes.length - 1;
+          i++;
+        }
+      }
+      noeud.replaceWith(...morceaux);
+    }
+    lignesRendues.push(...rendues);
+  });
+};
+
+// premier passage quand les polices sont chargées, puis à chaque changement de largeur
+let file = Promise.resolve();
+export const termine = () => file;
+const relancer = () => (file = file.then(justifier).catch((erreur) => console.error("justifier", erreur)));
+
+document.fonts.ready.then(() => {
+  relancer();
+  let largeur = document.querySelector("article")?.clientWidth;
+  const observateur = new ResizeObserver(() => {
+    const nouvelle = document.querySelector("article")?.clientWidth;
+    if (nouvelle === largeur) return;
+    largeur = nouvelle;
+    requestAnimationFrame(relancer);
+  });
+  for (const section of document.querySelectorAll("article > section.chapo, article > section.texte")) {
+    observateur.observe(section);
+  }
+});
+
+// à l'impression, la largeur du texte change : le texte reprend sa forme d'origine
+addEventListener("beforeprint", () => {
+  for (const p of document.querySelectorAll(PARAGRAPHES)) defaire(p);
+});
+addEventListener("afterprint", relancer);
