@@ -220,11 +220,6 @@ border:0;
   max-width: 100%!important;
 }
 
-i a {
-    display: inline-block;
-    margin-bottom: -2px;
-}
-
 h2, .h2, h3, .h3  {margin-top: 1.5em; margin-bottom: 0.3em;}
 h4, .h4, h5, .h5  {margin-top: 0.7em; margin-bottom: 0.2em;}
 h6, .h6  {margin-top: 0.4em; margin-bottom: 0.1em;}
@@ -636,16 +631,20 @@ ul.spip li {
 	opacity: 0.7 !important;
 }
 
-/* les liens ! */
+/* les liens ! le trait est un soulignement (text-decoration), placé sous la
+   ligne de base : il est à la même hauteur en romain et en italique, dont la
+   police descend plus bas. .38em : bas des lettres de Cardo en romain. */
 .content a:not(.aimg) {
-text-decoration: none;
-border-bottom: 1px solid #e5b7b7;
-box-shadow: 0px -1px 0px #e5b7b7 inset;
-transition: box-shadow 0.1s;
+text-decoration: underline;
+text-decoration-color: #e5b7b7;
+text-decoration-thickness: 2px;
+text-decoration-skip-ink: none;
+text-underline-offset: calc(.38em - 1px);
+transition: text-decoration-thickness 0.1s, text-underline-offset 0.1s;
 }
 .content a:not(.aimg):hover, .content a:not(.aimg):focus {
-border-bottom: 2px solid #e5b7b7;
-box-shadow: 0px -4px 0px #e5b7b7 inset;
+text-decoration-thickness: 6px;
+text-underline-offset: calc(.38em - 4px);
 }
 a:link {
 transition: all 0s; /* contre tinytypo */
@@ -724,7 +723,7 @@ hr.spip {
  #footer, #container a.logo, nav { display: none; }
  section.texte p:not(.fullwidth) { max-width: 90% !important; }
  article > :not(.fullwidth) > :not(.fullwidth) { max-width: 90% !important; }
- a:link { border-bottom: none !important }
+ a:link { text-decoration: none !important }
  a.spip_out:after { content: " (" attr(href) ")";
    font-size: 0.8em;
    font-family: sans-serif;
