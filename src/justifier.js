@@ -5,7 +5,10 @@
 // Le balisage des paragraphes (liens, italiques, appels de notes) est gardé.
 // Le script découpe les nœuds texte aux fins de ligne, enveloppe chaque
 // morceau dans un <span class="fj"> qui porte l'espacement de sa ligne, et
-// ajoute un <br class="fj"> à chaque fin de ligne.
+// ajoute un <span class="fj-retour"> à chaque fin de ligne.
+//
+// Les retours à la ligne et les traits de césure sont du contenu généré
+// (::after) : le texte copié reste celui de l'article, sans coupure.
 //
 // Source de js/justifier.js : après une modification, lancer « npm run build ».
 // Le résultat est un script classique (sans import), regroupé par SPIP avec
@@ -44,6 +47,7 @@ style.textContent = `
   .fj-sonde.fj-capitales { font-variant-caps: small-caps; }
   .fj-ligne { display: flow-root; }
   .fj-trait::after { content: "-"; }
+  .fj-retour::after { content: "\\A"; white-space: pre; }
 `;
 
 // largeurs mesurées, par style puis par texte
@@ -58,7 +62,7 @@ const nombre = (valeur) => parseFloat(valeur) || 0;
 
 // remet le paragraphe dans son état d'origine
 const defaire = (p) => {
-  for (const element of p.querySelectorAll("br.fj, .fj-trait")) element.remove();
+  for (const element of p.querySelectorAll(".fj-retour, .fj-trait")) element.remove();
   for (const span of p.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
   if (p.classList.contains("fj-dessous")) p.style.removeProperty("clear");
   p.classList.remove("fj-p", "fj-mesure", "fj-dessous");
@@ -438,10 +442,15 @@ export const ecarts = () =>
     premiereApresIntertitre: rendue.spans[0] === rendue.p.querySelector("span.fj") && rendue.p.matches("h2 + p"),
   }));
 
-const retourALaLigne = () => {
-  const br = document.createElement("br");
-  br.className = "fj";
-  return br;
+// retour à la ligne. Une coupure sans espace (césure, ou après un trait d'union
+// du texte) est cachée aux lecteurs d'écran, qui liraient sinon deux mots.
+// Une coupure après une espace ne l'est pas : Chromium ne leur donne alors pas
+// cette espace, et les deux mots seraient collés.
+const retourALaLigne = (sansEspace) => {
+  const retour = document.createElement("span");
+  retour.className = "fj-retour";
+  if (sansEspace) retour.setAttribute("aria-hidden", "true");
+  return retour;
 };
 
 const rendre = ({ p, segments }, lignesParSegment) => {
@@ -456,7 +465,7 @@ const rendre = ({ p, segments }, lignesParSegment) => {
     const rendues = lignes.map((l) => ({ p, ...l, spans: [] }));
     let i = 0;
     let fin = 0;
-    // une ligne vient de finir : un <br> est à placer avant la suivante
+    // une ligne vient de finir : un retour est à placer avant la suivante
     let retour = false;
     for (const noeud of noeuds) {
       const debut = fin;
@@ -470,19 +479,19 @@ const rendre = ({ p, segments }, lignesParSegment) => {
           const suite = i >= lignes.length ? fin : Math.min(fin, bornes[i][0]);
           morceaux.push(document.createTextNode(noeud.data.slice(position - debut, suite - debut)));
           position = suite;
-          // le <br> va après l'espace entre deux lignes, souvent hors des éléments :
+          // le retour va après l'espace entre deux lignes, souvent hors des éléments :
           // un lien qui finit la ligne se ferme (avec son icône) avant le retour à la ligne
           if (retour && i < lignes.length && position === bornes[i][0]) {
-            morceaux.push(retourALaLigne());
+            morceaux.push(retourALaLigne(false));
             retour = false;
           }
           continue;
         }
         const { ligne } = lignes[i];
         const suite = Math.min(fin, bornes[i][1]);
-        // coupure sans espace (césure) : le <br> suit le trait d'union
+        // coupure sans espace (césure) : le retour suit le trait d'union
         if (retour) {
-          morceaux.push(retourALaLigne());
+          morceaux.push(retourALaLigne(true));
           retour = false;
         }
         if (suite > position) {

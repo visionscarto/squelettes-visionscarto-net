@@ -3158,13 +3158,14 @@ var justification = (() => {
   .fj-sonde.fj-capitales { font-variant-caps: small-caps; }
   .fj-ligne { display: flow-root; }
   .fj-trait::after { content: "-"; }
+  .fj-retour::after { content: "\\A"; white-space: pre; }
 `;
   var largeurs = /* @__PURE__ */ new Map();
   var stats = {};
   var lignesRendues = [];
   var nombre = (valeur) => parseFloat(valeur) || 0;
   var defaire = (p3) => {
-    for (const element of p3.querySelectorAll("br.fj, .fj-trait")) element.remove();
+    for (const element of p3.querySelectorAll(".fj-retour, .fj-trait")) element.remove();
     for (const span of p3.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
     if (p3.classList.contains("fj-dessous")) p3.style.removeProperty("clear");
     p3.classList.remove("fj-p", "fj-mesure", "fj-dessous");
@@ -3486,10 +3487,11 @@ var justification = (() => {
     espaceMots: rendue.ligne.wordSpacing,
     premiereApresIntertitre: rendue.spans[0] === rendue.p.querySelector("span.fj") && rendue.p.matches("h2 + p")
   }));
-  var retourALaLigne = () => {
-    const br = document.createElement("br");
-    br.className = "fj";
-    return br;
+  var retourALaLigne = (sansEspace) => {
+    const retour = document.createElement("span");
+    retour.className = "fj-retour";
+    if (sansEspace) retour.setAttribute("aria-hidden", "true");
+    return retour;
   };
   var rendre = ({ p: p3, segments }, lignesParSegment) => {
     p3.classList.add("fj-p");
@@ -3515,7 +3517,7 @@ var justification = (() => {
             morceaux.push(document.createTextNode(noeud.data.slice(position - debut, suite2 - debut)));
             position = suite2;
             if (retour && i5 < lignes.length && position === bornes[i5][0]) {
-              morceaux.push(retourALaLigne());
+              morceaux.push(retourALaLigne(false));
               retour = false;
             }
             continue;
@@ -3523,7 +3525,7 @@ var justification = (() => {
           const { ligne } = lignes[i5];
           const suite = Math.min(fin, bornes[i5][1]);
           if (retour) {
-            morceaux.push(retourALaLigne());
+            morceaux.push(retourALaLigne(true));
             retour = false;
           }
           if (suite > position) {
