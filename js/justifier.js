@@ -3166,8 +3166,18 @@ var justification = (() => {
   var defaire = (p3) => {
     for (const element of p3.querySelectorAll("br.fj, .fj-trait")) element.remove();
     for (const span of p3.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
-    p3.classList.remove("fj-p", "fj-mesure");
+    if (p3.classList.contains("fj-dessous")) p3.style.removeProperty("clear");
+    p3.classList.remove("fj-p", "fj-mesure", "fj-dessous");
     p3.normalize();
+  };
+  var annuler = (p3) => {
+    defaire(p3);
+    lignesRendues = lignesRendues.filter((ligne) => ligne.p !== p3);
+  };
+  var compter = () => {
+    stats.paragraphes = new Set(lignesRendues.map(({ p: p3 }) => p3)).size;
+    stats.lignes = lignesRendues.length;
+    stats.lignesRelachees = lignesRendues.filter(({ ligne }) => ligne.isRelaxed).length;
   };
   var collecter = (p3) => {
     const segments = [[]];
@@ -3206,7 +3216,8 @@ var justification = (() => {
       lignes: 0,
       lignesRelachees: 0,
       sondes: 0,
-      flottants: 0
+      flottants: 0,
+      refaits: 0
     });
     const elements = [...document.querySelectorAll(PARAGRAPHES)];
     for (const p3 of elements) defaire(p3);
@@ -3226,30 +3237,36 @@ var justification = (() => {
   var passage = (elements) => {
     if (elements.length === 0) return;
     const ignorer = (raison) => stats.ignores[raison] = (stats.ignores[raison] ?? 0) + 1;
-    const rectsFlottants = [...document.querySelectorAll("article > section.chapo *, article > section.texte *")].filter((element) => !element.closest("p") && getComputedStyle(element).float !== "none").map((element) => element.getBoundingClientRect());
-    const paragraphes = [];
-    for (const p3 of elements) {
+    const flottants = [...document.querySelectorAll("article > section.chapo *, article > section.texte *")].filter((element) => !element.closest("p") && getComputedStyle(element).float !== "none");
+    const flottantsSur = (rect) => flottants.map((element) => {
+      const r5 = element.getBoundingClientRect();
+      const s3 = getComputedStyle(element);
+      return {
+        top: r5.top - nombre(s3.marginTop),
+        bottom: r5.bottom + nombre(s3.marginBottom),
+        left: r5.left - nombre(s3.marginLeft),
+        right: r5.right + nombre(s3.marginRight),
+        cote: s3.float
+      };
+    }).filter((r5) => r5.top < rect.bottom && r5.bottom > rect.top && r5.left < rect.right && r5.right > rect.left);
+    const aCote = (p3) => flottants.length > 0 && flottantsSur(p3.getBoundingClientRect()).length > 0;
+    const decrire = (p3) => {
       const calcule = getComputedStyle(p3);
-      const segments = collecter(p3);
-      const raison = raisonIgnorer(p3, calcule, segments);
-      if (raison) {
-        ignorer(raison);
-        continue;
-      }
+      const noeuds = collecter(p3);
+      const raison = raisonIgnorer(p3, calcule, noeuds);
+      if (raison) return raison;
       const rect = p3.getBoundingClientRect();
-      paragraphes.push({
+      return {
         p: p3,
-        noeuds: segments,
+        noeuds,
         langue: langueDe(p3),
         largeur: rect.width - nombre(calcule.paddingLeft) - nombre(calcule.paddingRight) - nombre(calcule.borderLeftWidth) - nombre(calcule.borderRightWidth),
-        flottant: rectsFlottants.some(
-          (r5) => r5.top < rect.bottom && r5.bottom > rect.top && r5.left < rect.right && r5.right > rect.left
-        ),
+        flottant: aCote(p3),
         hauteurLigne: nombre(calcule.lineHeight) || 1.2 * nombre(calcule.fontSize),
         // première ligne en petites capitales (h2 + p:first-line dans perso.css)
         capitales: getComputedStyle(p3, "::first-line").fontVariantCaps === "small-caps"
-      });
-    }
+      };
+    };
     const cles = /* @__PURE__ */ new Map();
     const modeles = /* @__PURE__ */ new Map();
     const cle = (element) => {
@@ -3275,7 +3292,7 @@ var justification = (() => {
       return valeur;
     };
     const bords = /* @__PURE__ */ new Map();
-    for (const paragraphe of paragraphes) {
+    const decouper2 = (paragraphe) => {
       paragraphe.p.classList.add("fj-mesure");
       const noeuds = paragraphe.noeuds.flat();
       for (const element of paragraphe.p.querySelectorAll("*")) {
@@ -3293,63 +3310,70 @@ var justification = (() => {
           return [avant && { text: avant, style: style2 }, run, apres && { text: apres, style: style2 }].filter(Boolean);
         })
       }));
-    }
+    };
     const preparer = (segment, langue, mesure) => {
       const prepare_ = y2(segment.runs, mesure);
       return b2(prepare_, CESURES[langue], mesure);
     };
-    const demandes = /* @__PURE__ */ new Map();
-    for (const { segments, langue } of paragraphes) {
-      for (const segment of segments) {
-        preparer(segment, langue, (texte, cle_) => {
-          if (!largeurs.get(cle_)?.has(texte)) {
-            if (!demandes.has(cle_)) demandes.set(cle_, /* @__PURE__ */ new Set());
-            demandes.get(cle_).add(texte);
-          }
-          return 1;
-        });
+    const largeursBords = /* @__PURE__ */ new Map();
+    const mesurer = (liste) => {
+      const demandes = /* @__PURE__ */ new Map();
+      for (const { segments, langue } of liste) {
+        for (const segment of segments) {
+          preparer(segment, langue, (texte, cle_) => {
+            if (!largeurs.get(cle_)?.has(texte)) {
+              if (!demandes.has(cle_)) demandes.set(cle_, /* @__PURE__ */ new Set());
+              demandes.get(cle_).add(texte);
+            }
+            return 1;
+          });
+        }
       }
-    }
-    const sonde = (parent, texte, classe = "") => {
-      const span = document.createElement("span");
-      span.className = `fj-sonde ${classe}`;
-      span.textContent = texte;
-      parent.append(span);
-      return span;
-    };
-    const sondes = [];
-    for (const [cle_, textes] of demandes) {
-      for (const texte of textes) sondes.push([cle_, texte, sonde(modeles.get(cle_), texte)]);
-    }
-    const sondesCapitales = paragraphes.filter(({ capitales }) => capitales).map((paragraphe) => {
-      const texte = paragraphe.p.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
-      return [paragraphe, sonde(paragraphe.p, texte), sonde(paragraphe.p, texte, "fj-capitales")];
-    });
-    for (const [cle_, texte, span] of sondes) {
-      if (!largeurs.has(cle_)) largeurs.set(cle_, /* @__PURE__ */ new Map());
-      largeurs.get(cle_).set(texte, span.getBoundingClientRect().width);
-    }
-    const sondesBords = [...new Set([...bords.values()].flat())].map((element) => {
-      const copie = element.cloneNode(false);
-      copie.removeAttribute("id");
-      copie.classList.add("fj-sonde");
-      element.after(copie);
-      return [element, copie];
-    });
-    for (const [paragraphe, minuscules, capitales] of sondesCapitales) {
-      paragraphe.rapportCapitales = capitales.getBoundingClientRect().width / minuscules.getBoundingClientRect().width || 1;
-    }
-    const largeursBords = new Map(sondesBords.map(([element, copie]) => {
-      const s3 = getComputedStyle(element);
-      return [element, copie.getBoundingClientRect().width + nombre(s3.marginLeft) + nombre(s3.marginRight)];
-    }));
-    for (const { segments } of paragraphes) {
-      for (const run of segments.flatMap(({ runs }) => runs)) {
+      const runs = liste.flatMap(({ segments }) => segments.flatMap((segment) => segment.runs));
+      const elementsBords = [...new Set(runs.flatMap((run) => run.elements ?? []))].filter((element) => !largeursBords.has(element));
+      const avecCapitales = liste.filter(({ capitales }) => capitales);
+      if (demandes.size || elementsBords.length || avecCapitales.length) {
+        const sonde = (parent, texte, classe = "") => {
+          const span = document.createElement("span");
+          span.className = `fj-sonde ${classe}`;
+          span.textContent = texte;
+          parent.append(span);
+          return span;
+        };
+        const sondes = [];
+        for (const [cle_, textes] of demandes) {
+          for (const texte of textes) sondes.push([cle_, texte, sonde(modeles.get(cle_), texte)]);
+        }
+        const sondesCapitales = avecCapitales.map((paragraphe) => {
+          const texte = paragraphe.p.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
+          return [paragraphe, sonde(paragraphe.p, texte), sonde(paragraphe.p, texte, "fj-capitales")];
+        });
+        const sondesBords = elementsBords.map((element) => {
+          const copie = element.cloneNode(false);
+          copie.removeAttribute("id");
+          copie.classList.add("fj-sonde");
+          element.after(copie);
+          return [element, copie];
+        });
+        for (const [cle_, texte, span] of sondes) {
+          if (!largeurs.has(cle_)) largeurs.set(cle_, /* @__PURE__ */ new Map());
+          largeurs.get(cle_).set(texte, span.getBoundingClientRect().width);
+        }
+        for (const [paragraphe, minuscules, capitales] of sondesCapitales) {
+          paragraphe.rapportCapitales = capitales.getBoundingClientRect().width / minuscules.getBoundingClientRect().width || 1;
+        }
+        for (const [element, copie] of sondesBords) {
+          const s3 = getComputedStyle(element);
+          largeursBords.set(element, copie.getBoundingClientRect().width + nombre(s3.marginLeft) + nombre(s3.marginRight));
+        }
+        for (const span of document.querySelectorAll(".fj-sonde")) span.remove();
+        stats.sondes += sondes.length;
+      }
+      for (const run of runs) {
         if (run.elements) run.endEdge = run.elements.reduce((total, element) => total + largeursBords.get(element), 0);
       }
-    }
-    for (const span of document.querySelectorAll(".fj-sonde")) span.remove();
-    stats.sondes += sondes.length;
+    };
+    const rendus = /* @__PURE__ */ new Map();
     const traiter = (paragraphe, largeursLignes) => {
       try {
         const lignes = paragraphe.segments.map((segment) => {
@@ -3362,36 +3386,85 @@ var justification = (() => {
           return lignesSegment;
         });
         rendre(paragraphe, lignes);
-        stats.paragraphes++;
+        rendus.set(paragraphe.p, paragraphe);
       } catch (erreur) {
-        defaire(paragraphe.p);
-        lignesRendues = lignesRendues.filter(({ p: p3 }) => p3 !== paragraphe.p);
+        annuler(paragraphe.p);
         stats.erreurs++;
         console.error("justifier", paragraphe.p, erreur);
       }
     };
-    for (const paragraphe of paragraphes.filter(({ flottant }) => !flottant)) traiter(paragraphe, []);
-    for (const paragraphe of paragraphes.filter(({ flottant }) => flottant)) {
-      const { p: p3, largeur, hauteurLigne } = paragraphe;
-      const blocs = Array.from({ length: Math.ceil(p3.getBoundingClientRect().height / hauteurLigne) + 4 }, () => {
-        const bloc = document.createElement("span");
-        bloc.className = "fj-ligne";
-        bloc.style.height = `${hauteurLigne}px`;
-        return bloc;
-      });
-      p3.prepend(...blocs);
-      const largeursLignes = blocs.map((bloc) => Math.min(largeur, bloc.getBoundingClientRect().width)).filter((l4) => l4 > 4 * hauteurLigne);
-      for (const bloc of blocs) bloc.remove();
-      traiter(paragraphe, largeursLignes);
+    const largeursACote = ({ p: p3, largeur, hauteurLigne }) => {
+      const mesurerLignes = () => {
+        const blocs = Array.from({ length: Math.ceil(p3.getBoundingClientRect().height / hauteurLigne) + 4 }, () => {
+          const bloc = document.createElement("span");
+          bloc.className = "fj-ligne";
+          bloc.style.height = `${hauteurLigne}px`;
+          return bloc;
+        });
+        p3.prepend(...blocs);
+        const rects2 = blocs.map((bloc) => bloc.getBoundingClientRect());
+        for (const bloc of blocs) bloc.remove();
+        return rects2;
+      };
+      const assez = (rect2) => rect2.width > 4 * hauteurLigne;
+      let rects = mesurerLignes();
+      const premier = rects.findIndex(assez);
+      const rect = p3.getBoundingClientRect();
+      const s3 = getComputedStyle(p3);
+      const haut = rect.top + nombre(s3.paddingTop) + nombre(s3.borderTopWidth);
+      if (premier !== 0 || rects[0].top > haut + 0.5) {
+        const bas = premier === -1 ? Infinity : rects[premier].top;
+        const cotes = new Set(flottantsSur({ top: haut, bottom: bas, left: rect.left, right: rect.right }).map(({ cote }) => cote));
+        if (cotes.size > 0) {
+          p3.style.clear = cotes.size > 1 ? "both" : [...cotes][0];
+          p3.classList.add("fj-dessous");
+          rects = mesurerLignes();
+        }
+      }
+      return rects.filter(assez).map((r5) => Math.min(largeur, r5.width));
+    };
+    const refaire = (p3) => {
+      annuler(p3);
+      const paragraphe = decrire(p3);
+      if (typeof paragraphe === "string") return null;
+      decouper2(paragraphe);
+      mesurer([paragraphe]);
+      stats.refaits++;
+      return paragraphe;
+    };
+    const paragraphes = [];
+    for (const p3 of elements) {
+      const paragraphe = decrire(p3);
+      if (typeof paragraphe === "string") ignorer(paragraphe);
+      else paragraphes.push(paragraphe);
     }
-    const aCorriger = lignesRendues.filter(({ p: p3, spans }) => p3.matches(".fj-p") && spans[0] === p3.querySelector("span.fj")).filter(({ p: p3 }) => paragraphes.find((paragraphe) => paragraphe.p === p3)?.capitales);
+    for (const paragraphe of paragraphes) decouper2(paragraphe);
+    mesurer(paragraphes);
+    for (const paragraphe of paragraphes.filter(({ flottant }) => !flottant)) traiter(paragraphe, []);
+    if (flottants.length > 0) {
+      const enAttente = new Map(paragraphes.filter(({ flottant }) => flottant).map((paragraphe) => [paragraphe.p, paragraphe]));
+      let deplaces = false;
+      for (const p3 of document.querySelectorAll(PARAGRAPHES)) {
+        let paragraphe = enAttente.get(p3);
+        if (paragraphe || rendus.has(p3)) deplaces = true;
+        else if (!deplaces) continue;
+        if (!paragraphe && !p3.classList.contains("fj-p")) continue;
+        const aCoteDUnFlottant = aCote(p3);
+        if (!paragraphe && !aCoteDUnFlottant) continue;
+        paragraphe ??= refaire(p3);
+        if (!paragraphe) continue;
+        if (aCoteDUnFlottant) stats.flottants++;
+        traiter(paragraphe, aCoteDUnFlottant ? largeursACote(paragraphe) : []);
+      }
+    }
+    const aCorriger = lignesRendues.filter(({ p: p3, spans }) => rendus.get(p3)?.capitales && p3.matches(".fj-p") && spans[0] === p3.querySelector("span.fj"));
     const corrections = aCorriger.map((ligne) => [ligne, ecart(ligne)]);
     for (const [{ spans, ligne }, valeur] of corrections) {
-      const espaces = (spans.map((span) => span.textContent).join("").trim().match(/[  ]+/g) ?? []).length;
+      const espaces = (spans.map((span) => span.textContent).join("").trim().match(/[ \u00A0]+/g) ?? []).length;
       if (espaces === 0 || ligne.isLast) continue;
       for (const span of spans) span.style.wordSpacing = `${nombre(span.style.wordSpacing) - valeur / espaces}px`;
     }
-    stats.flottants += paragraphes.filter(({ flottant }) => flottant).length;
+    compter();
   };
   var ecart = ({ p: p3, ligne, cible, spans, dernier }) => {
     const debut = spans[0].getBoundingClientRect().left + ligne.startHang;
@@ -3422,8 +3495,6 @@ var justification = (() => {
     p3.classList.add("fj-p");
     segments.forEach(({ noeuds, prepare: pr }, index) => {
       const lignes = lignesParSegment[index];
-      stats.lignes += lignes.length;
-      stats.lignesRelachees += lignes.filter(({ ligne }) => ligne.isRelaxed).length;
       const bornes = lignes.map(({ ligne }) => [
         pr.starts[ligne.start] + (ligne.startOffset ?? 0),
         pr.starts[ligne.end - 1] + (ligne.endOffset ?? pr.words[ligne.end - 1].length)

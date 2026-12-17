@@ -60,8 +60,22 @@ const nombre = (valeur) => parseFloat(valeur) || 0;
 const defaire = (p) => {
   for (const element of p.querySelectorAll("br.fj, .fj-trait")) element.remove();
   for (const span of p.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
-  p.classList.remove("fj-p", "fj-mesure");
+  if (p.classList.contains("fj-dessous")) p.style.removeProperty("clear");
+  p.classList.remove("fj-p", "fj-mesure", "fj-dessous");
   p.normalize();
+};
+
+// remet le paragraphe dans son état d'origine et oublie ses lignes
+const annuler = (p) => {
+  defaire(p);
+  lignesRendues = lignesRendues.filter((ligne) => ligne.p !== p);
+};
+
+// compte des paragraphes et des lignes rendus
+const compter = () => {
+  stats.paragraphes = new Set(lignesRendues.map(({ p }) => p)).size;
+  stats.lignes = lignesRendues.length;
+  stats.lignesRelachees = lignesRendues.filter(({ ligne }) => ligne.isRelaxed).length;
 };
 
 // nœuds texte du paragraphe, en segments séparés par les <br> d'origine ;
@@ -108,7 +122,7 @@ const raisonIgnorer = (p, calcule, segments) => {
 export const justifier = async () => {
   const debut = performance.now();
   Object.assign(stats, {
-    paragraphes: 0, ignores: {}, erreurs: 0, lignes: 0, lignesRelachees: 0, sondes: 0, flottants: 0,
+    paragraphes: 0, ignores: {}, erreurs: 0, lignes: 0, lignesRelachees: 0, sondes: 0, flottants: 0, refaits: 0,
   });
   const elements = [...document.querySelectorAll(PARAGRAPHES)];
   for (const p of elements) defaire(p);
@@ -135,35 +149,38 @@ const passage = (elements) => {
   const ignorer = (raison) => (stats.ignores[raison] = (stats.ignores[raison] ?? 0) + 1);
 
   // flottants (documents à gauche ou à droite) qui peuvent raccourcir des lignes
-  const rectsFlottants = [...document.querySelectorAll("article > section.chapo *, article > section.texte *")]
-    .filter((element) => !element.closest("p") && getComputedStyle(element).float !== "none")
-    .map((element) => element.getBoundingClientRect());
+  const flottants = [...document.querySelectorAll("article > section.chapo *, article > section.texte *")]
+    .filter((element) => !element.closest("p") && getComputedStyle(element).float !== "none");
+  // boîtes des flottants, marges comprises, qui croisent le rectangle donné
+  const flottantsSur = (rect) => flottants.map((element) => {
+    const r = element.getBoundingClientRect();
+    const s = getComputedStyle(element);
+    return {
+      top: r.top - nombre(s.marginTop), bottom: r.bottom + nombre(s.marginBottom),
+      left: r.left - nombre(s.marginLeft), right: r.right + nombre(s.marginRight), cote: s.float,
+    };
+  }).filter((r) => r.top < rect.bottom && r.bottom > rect.top && r.left < rect.right && r.right > rect.left);
+  const aCote = (p) => flottants.length > 0 && flottantsSur(p.getBoundingClientRect()).length > 0;
 
-  // 1. paragraphes à justifier
-  const paragraphes = [];
-  for (const p of elements) {
+  // 1. description d'un paragraphe à justifier, ou raison de l'ignorer (lectures seulement)
+  const decrire = (p) => {
     const calcule = getComputedStyle(p);
-    const segments = collecter(p);
-    const raison = raisonIgnorer(p, calcule, segments);
-    if (raison) {
-      ignorer(raison);
-      continue;
-    }
+    const noeuds = collecter(p);
+    const raison = raisonIgnorer(p, calcule, noeuds);
+    if (raison) return raison;
     const rect = p.getBoundingClientRect();
-    paragraphes.push({
+    return {
       p,
-      noeuds: segments,
+      noeuds,
       langue: langueDe(p),
       largeur: rect.width - nombre(calcule.paddingLeft) - nombre(calcule.paddingRight)
         - nombre(calcule.borderLeftWidth) - nombre(calcule.borderRightWidth),
-      flottant: rectsFlottants.some(
-        (r) => r.top < rect.bottom && r.bottom > rect.top && r.left < rect.right && r.right > rect.left,
-      ),
+      flottant: aCote(p),
       hauteurLigne: nombre(calcule.lineHeight) || 1.2 * nombre(calcule.fontSize),
       // première ligne en petites capitales (h2 + p:first-line dans perso.css)
       capitales: getComputedStyle(p, "::first-line").fontVariantCaps === "small-caps",
-    });
-  }
+    };
+  };
 
   // 2. un style par combinaison de propriétés qui changent la largeur du texte
   const cles = new Map();
@@ -183,7 +200,7 @@ const passage = (elements) => {
   // contenu généré comme l'icône des liens externes), et le dernier nœud texte
   // de chacun : son dernier mot porte cette largeur en plus
   const bords = new Map();
-  for (const paragraphe of paragraphes) {
+  const decouper = (paragraphe) => {
     paragraphe.p.classList.add("fj-mesure");
     const noeuds = paragraphe.noeuds.flat();
     for (const element of paragraphe.p.querySelectorAll("*")) {
@@ -202,71 +219,77 @@ const passage = (elements) => {
         return [avant && { text: avant, style }, run, apres && { text: apres, style }].filter(Boolean);
       }),
     }));
-  }
+  };
 
-  // 3. mesure de tous les textes demandés, en une seule mise en page :
+  // 3. mesure des textes et des bords qui manquent, en une seule mise en page :
   // une sonde invisible par texte, dans un élément du même style
   const preparer = (segment, langue, mesure) => {
     const prepare_ = prepare(segment.runs, mesure);
     return addHyphenation(prepare_, CESURES[langue], mesure);
   };
-  const demandes = new Map();
-  for (const { segments, langue } of paragraphes) {
-    for (const segment of segments) {
-      preparer(segment, langue, (texte, cle_) => {
-        if (!largeurs.get(cle_)?.has(texte)) {
-          if (!demandes.has(cle_)) demandes.set(cle_, new Set());
-          demandes.get(cle_).add(texte);
-        }
-        return 1;
-      });
+  const largeursBords = new Map();
+  const mesurer = (liste) => {
+    const demandes = new Map();
+    for (const { segments, langue } of liste) {
+      for (const segment of segments) {
+        preparer(segment, langue, (texte, cle_) => {
+          if (!largeurs.get(cle_)?.has(texte)) {
+            if (!demandes.has(cle_)) demandes.set(cle_, new Set());
+            demandes.get(cle_).add(texte);
+          }
+          return 1;
+        });
+      }
     }
-  }
-  const sonde = (parent, texte, classe = "") => {
-    const span = document.createElement("span");
-    span.className = `fj-sonde ${classe}`;
-    span.textContent = texte;
-    parent.append(span);
-    return span;
-  };
-  const sondes = [];
-  for (const [cle_, textes] of demandes) {
-    for (const texte of textes) sondes.push([cle_, texte, sonde(modeles.get(cle_), texte)]);
-  }
-  // rapport de largeur entre petites capitales et minuscules, sur le début du paragraphe
-  const sondesCapitales = paragraphes.filter(({ capitales }) => capitales).map((paragraphe) => {
-    const texte = paragraphe.p.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
-    return [paragraphe, sonde(paragraphe.p, texte), sonde(paragraphe.p, texte, "fj-capitales")];
-  });
-  for (const [cle_, texte, span] of sondes) {
-    if (!largeurs.has(cle_)) largeurs.set(cle_, new Map());
-    largeurs.get(cle_).set(texte, span.getBoundingClientRect().width);
-  }
-  // largeur d'une copie vide de l'élément : marges intérieures, bordures et contenu généré
-  const sondesBords = [...new Set([...bords.values()].flat())].map((element) => {
-    const copie = element.cloneNode(false);
-    copie.removeAttribute("id");
-    copie.classList.add("fj-sonde");
-    element.after(copie);
-    return [element, copie];
-  });
-  for (const [paragraphe, minuscules, capitales] of sondesCapitales) {
-    paragraphe.rapportCapitales = capitales.getBoundingClientRect().width / minuscules.getBoundingClientRect().width || 1;
-  }
-  const largeursBords = new Map(sondesBords.map(([element, copie]) => {
-    const s = getComputedStyle(element);
-    return [element, copie.getBoundingClientRect().width + nombre(s.marginLeft) + nombre(s.marginRight)];
-  }));
-  for (const { segments } of paragraphes) {
-    for (const run of segments.flatMap(({ runs }) => runs)) {
+    const runs = liste.flatMap(({ segments }) => segments.flatMap((segment) => segment.runs));
+    const elementsBords = [...new Set(runs.flatMap((run) => run.elements ?? []))].filter((element) => !largeursBords.has(element));
+    const avecCapitales = liste.filter(({ capitales }) => capitales);
+    if (demandes.size || elementsBords.length || avecCapitales.length) {
+      const sonde = (parent, texte, classe = "") => {
+        const span = document.createElement("span");
+        span.className = `fj-sonde ${classe}`;
+        span.textContent = texte;
+        parent.append(span);
+        return span;
+      };
+      const sondes = [];
+      for (const [cle_, textes] of demandes) {
+        for (const texte of textes) sondes.push([cle_, texte, sonde(modeles.get(cle_), texte)]);
+      }
+      // rapport de largeur entre petites capitales et minuscules, sur le début du paragraphe
+      const sondesCapitales = avecCapitales.map((paragraphe) => {
+        const texte = paragraphe.p.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
+        return [paragraphe, sonde(paragraphe.p, texte), sonde(paragraphe.p, texte, "fj-capitales")];
+      });
+      // largeur d'une copie vide de l'élément : marges intérieures, bordures et contenu généré
+      const sondesBords = elementsBords.map((element) => {
+        const copie = element.cloneNode(false);
+        copie.removeAttribute("id");
+        copie.classList.add("fj-sonde");
+        element.after(copie);
+        return [element, copie];
+      });
+      for (const [cle_, texte, span] of sondes) {
+        if (!largeurs.has(cle_)) largeurs.set(cle_, new Map());
+        largeurs.get(cle_).set(texte, span.getBoundingClientRect().width);
+      }
+      for (const [paragraphe, minuscules, capitales] of sondesCapitales) {
+        paragraphe.rapportCapitales = capitales.getBoundingClientRect().width / minuscules.getBoundingClientRect().width || 1;
+      }
+      for (const [element, copie] of sondesBords) {
+        const s = getComputedStyle(element);
+        largeursBords.set(element, copie.getBoundingClientRect().width + nombre(s.marginLeft) + nombre(s.marginRight));
+      }
+      for (const span of document.querySelectorAll(".fj-sonde")) span.remove();
+      stats.sondes += sondes.length;
+    }
+    for (const run of runs) {
       if (run.elements) run.endEdge = run.elements.reduce((total, element) => total + largeursBords.get(element), 0);
     }
-  }
-  for (const span of document.querySelectorAll(".fj-sonde")) span.remove();
-  stats.sondes += sondes.length;
+  };
 
-  // 4. coupures et rendu ; un paragraphe à côté d'un flottant est traité
-  // après les autres, avec la largeur de chacune de ses lignes
+  // 4. coupures et rendu
+  const rendus = new Map();
   const traiter = (paragraphe, largeursLignes) => {
     try {
       const lignes = paragraphe.segments.map((segment) => {
@@ -284,45 +307,108 @@ const passage = (elements) => {
         return lignesSegment;
       });
       rendre(paragraphe, lignes);
-      stats.paragraphes++;
+      rendus.set(paragraphe.p, paragraphe);
     } catch (erreur) {
-      defaire(paragraphe.p);
-      lignesRendues = lignesRendues.filter(({ p }) => p !== paragraphe.p);
+      annuler(paragraphe.p);
       stats.erreurs++;
       console.error("justifier", paragraphe.p, erreur);
     }
   };
+
+  // largeur de chaque ligne d'un paragraphe à côté d'un flottant : un bloc
+  // flow-root par ligne prend la largeur que les flottants laissent à cette ligne
+  const largeursACote = ({ p, largeur, hauteurLigne }) => {
+    const mesurerLignes = () => {
+      const blocs = Array.from({ length: Math.ceil(p.getBoundingClientRect().height / hauteurLigne) + 4 }, () => {
+        const bloc = document.createElement("span");
+        bloc.className = "fj-ligne";
+        bloc.style.height = `${hauteurLigne}px`;
+        return bloc;
+      });
+      p.prepend(...blocs);
+      const rects = blocs.map((bloc) => bloc.getBoundingClientRect());
+      for (const bloc of blocs) bloc.remove();
+      return rects;
+    };
+    const assez = (rect) => rect.width > 4 * hauteurLigne;
+    let rects = mesurerLignes();
+    // une ligne sans assez de place à côté d'un flottant passe dessous. Le navigateur ne
+    // déplace pas lui-même une ligne insécable (white-space: nowrap) : Chrome la pose à
+    // côté du flottant, hors du paragraphe. Les flottants ne commencent pas plus bas que
+    // le paragraphe : seules ses premières lignes peuvent manquer de place, et le
+    // paragraphe passe alors sous les flottants qui les gênent (clear).
+    const premier = rects.findIndex(assez);
+    const rect = p.getBoundingClientRect();
+    const s = getComputedStyle(p);
+    const haut = rect.top + nombre(s.paddingTop) + nombre(s.borderTopWidth);
+    if (premier !== 0 || rects[0].top > haut + 0.5) {
+      const bas = premier === -1 ? Infinity : rects[premier].top;
+      const cotes = new Set(flottantsSur({ top: haut, bottom: bas, left: rect.left, right: rect.right }).map(({ cote }) => cote));
+      if (cotes.size > 0) {
+        p.style.clear = cotes.size > 1 ? "both" : [...cotes][0];
+        p.classList.add("fj-dessous");
+        rects = mesurerLignes();
+      }
+    }
+    return rects.filter(assez).map((r) => Math.min(largeur, r.width));
+  };
+
+  // paragraphe déjà rendu, à refaire avec la largeur de chacune de ses lignes
+  const refaire = (p) => {
+    annuler(p);
+    const paragraphe = decrire(p);
+    if (typeof paragraphe === "string") return null;
+    decouper(paragraphe);
+    mesurer([paragraphe]);
+    stats.refaits++;
+    return paragraphe;
+  };
+
+  const paragraphes = [];
+  for (const p of elements) {
+    const paragraphe = decrire(p);
+    if (typeof paragraphe === "string") ignorer(paragraphe);
+    else paragraphes.push(paragraphe);
+  }
+  for (const paragraphe of paragraphes) decouper(paragraphe);
+  mesurer(paragraphes);
+
+  // d'abord, d'un coup, les paragraphes loin des flottants
   for (const paragraphe of paragraphes.filter(({ flottant }) => !flottant)) traiter(paragraphe, []);
-  for (const paragraphe of paragraphes.filter(({ flottant }) => flottant)) {
-    // un bloc flow-root par ligne prend la largeur que les flottants laissent à cette ligne
-    const { p, largeur, hauteurLigne } = paragraphe;
-    const blocs = Array.from({ length: Math.ceil(p.getBoundingClientRect().height / hauteurLigne) + 4 }, () => {
-      const bloc = document.createElement("span");
-      bloc.className = "fj-ligne";
-      bloc.style.height = `${hauteurLigne}px`;
-      return bloc;
-    });
-    p.prepend(...blocs);
-    // une ligne sans place à côté d'un flottant passe dessous
-    const largeursLignes = blocs
-      .map((bloc) => Math.min(largeur, bloc.getBoundingClientRect().width))
-      .filter((l) => l > 4 * hauteurLigne);
-    for (const bloc of blocs) bloc.remove();
-    traiter(paragraphe, largeursLignes);
+  // puis, dans l'ordre du texte, ceux qui sont à côté d'un flottant, chacun mesuré
+  // une fois les précédents rendus. Un paragraphe justifié change de hauteur et
+  // déplace les suivants : un paragraphe déjà rendu en pleine largeur qui se
+  // retrouve à côté d'un flottant est refait. Un paragraphe rendu par un passage
+  // précédent ne bouge que si un paragraphe de ce passage le précède.
+  if (flottants.length > 0) {
+    const enAttente = new Map(paragraphes.filter(({ flottant }) => flottant).map((paragraphe) => [paragraphe.p, paragraphe]));
+    let deplaces = false;
+    for (const p of document.querySelectorAll(PARAGRAPHES)) {
+      let paragraphe = enAttente.get(p);
+      if (paragraphe || rendus.has(p)) deplaces = true;
+      else if (!deplaces) continue;
+      if (!paragraphe && !p.classList.contains("fj-p")) continue;
+      const aCoteDUnFlottant = aCote(p);
+      if (!paragraphe && !aCoteDUnFlottant) continue;
+      paragraphe ??= refaire(p);
+      if (!paragraphe) continue;
+      if (aCoteDUnFlottant) stats.flottants++;
+      traiter(paragraphe, aCoteDUnFlottant ? largeursACote(paragraphe) : []);
+    }
   }
 
   // 5. une première ligne en petites capitales est mesurée une fois rendue,
   // et son espacement des mots ajusté pour qu'elle finisse à la marge
-  const aCorriger = lignesRendues.filter(({ p, spans }) => p.matches(".fj-p") && spans[0] === p.querySelector("span.fj"))
-    .filter(({ p }) => paragraphes.find((paragraphe) => paragraphe.p === p)?.capitales);
+  const aCorriger = lignesRendues
+    .filter(({ p, spans }) => rendus.get(p)?.capitales && p.matches(".fj-p") && spans[0] === p.querySelector("span.fj"));
   const corrections = aCorriger.map((ligne) => [ligne, ecart(ligne)]);
   for (const [{ spans, ligne }, valeur] of corrections) {
-    const espaces = (spans.map((span) => span.textContent).join("").trim().match(/[  ]+/g) ?? []).length;
+    const espaces = (spans.map((span) => span.textContent).join("").trim().match(/[ \u00A0]+/g) ?? []).length;
     if (espaces === 0 || ligne.isLast) continue;
     for (const span of spans) span.style.wordSpacing = `${nombre(span.style.wordSpacing) - valeur / espaces}px`;
   }
 
-  stats.flottants += paragraphes.filter(({ flottant }) => flottant).length;
+  compter();
 };
 
 // écart en px entre la fin rendue d'une ligne et la fin prévue
@@ -362,8 +448,6 @@ const rendre = ({ p, segments }, lignesParSegment) => {
   p.classList.add("fj-p");
   segments.forEach(({ noeuds, prepare: pr }, index) => {
     const lignes = lignesParSegment[index];
-    stats.lignes += lignes.length;
-    stats.lignesRelachees += lignes.filter(({ ligne }) => ligne.isRelaxed).length;
     // début et fin de chaque ligne dans le texte du segment
     const bornes = lignes.map(({ ligne }) => [
       pr.starts[ligne.start] + (ligne.startOffset ?? 0),
