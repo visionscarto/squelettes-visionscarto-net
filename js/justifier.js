@@ -3158,14 +3158,13 @@ var justification = (() => {
   .fj-sonde.fj-capitales { font-variant-caps: small-caps; }
   .fj-ligne { display: flow-root; }
   .fj-trait::after { content: "-"; }
-  .fj-retour::after { content: "\\A"; white-space: pre; }
 `;
   var largeurs = /* @__PURE__ */ new Map();
   var stats = {};
   var lignesRendues = [];
   var nombre = (valeur) => parseFloat(valeur) || 0;
   var defaire = (p3) => {
-    for (const element of p3.querySelectorAll(".fj-retour, .fj-trait")) element.remove();
+    for (const element of p3.querySelectorAll("br.fj, .fj-trait")) element.remove();
     for (const span of p3.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
     if (p3.classList.contains("fj-dessous")) p3.style.removeProperty("clear");
     p3.classList.remove("fj-p", "fj-mesure", "fj-dessous");
@@ -3488,10 +3487,10 @@ var justification = (() => {
     premiereApresIntertitre: rendue.spans[0] === rendue.p.querySelector("span.fj") && rendue.p.matches("h2 + p")
   }));
   var retourALaLigne = (sansEspace) => {
-    const retour = document.createElement("span");
-    retour.className = "fj-retour";
-    if (sansEspace) retour.setAttribute("aria-hidden", "true");
-    return retour;
+    const br = document.createElement("br");
+    br.className = "fj";
+    if (sansEspace) br.setAttribute("aria-hidden", "true");
+    return br;
   };
   var rendre = ({ p: p3, segments }, lignesParSegment) => {
     p3.classList.add("fj-p");
@@ -3557,6 +3556,27 @@ var justification = (() => {
       lignesRendues.push(...rendues);
     });
   };
+  var copier = (event) => {
+    if (event.target instanceof Element && event.target.closest("input, textarea")) return;
+    const selection = getSelection();
+    if (!selection || selection.isCollapsed || !event.clipboardData) return;
+    const plages = Array.from({ length: selection.rangeCount }, (_3, i5) => selection.getRangeAt(i5));
+    const justifies = [...document.querySelectorAll("p.fj-p")];
+    if (!plages.some((plage) => justifies.some((p3) => plage.intersectsNode(p3)))) return;
+    const copie = document.createElement("div");
+    for (const plage of plages) copie.append(plage.cloneContents());
+    defaire(copie);
+    for (const p3 of copie.querySelectorAll(".fj-p")) defaire(p3);
+    for (const element of copie.querySelectorAll("[href]")) element.setAttribute("href", element.href);
+    for (const element of copie.querySelectorAll("[src]")) element.setAttribute("src", element.src);
+    copie.style.cssText = "position: fixed; top: 0; left: -10000px; width: 1000px;";
+    document.body.append(copie);
+    const texte = copie.innerText;
+    copie.remove();
+    event.clipboardData.setData("text/plain", texte);
+    event.clipboardData.setData("text/html", copie.innerHTML);
+    event.preventDefault();
+  };
   var file = Promise.resolve();
   var termine = () => file;
   var relancer = () => file = file.then(justifier).catch((erreur) => console.error("justifier", erreur));
@@ -3580,6 +3600,7 @@ var justification = (() => {
       for (const p3 of document.querySelectorAll(PARAGRAPHES)) defaire(p3);
     });
     addEventListener("afterprint", relancer);
+    document.addEventListener("copy", copier);
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", demarrer);
   else demarrer();

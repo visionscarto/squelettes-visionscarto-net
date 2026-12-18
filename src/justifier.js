@@ -5,10 +5,9 @@
 // Le balisage des paragraphes (liens, italiques, appels de notes) est gardé.
 // Le script découpe les nœuds texte aux fins de ligne, enveloppe chaque
 // morceau dans un <span class="fj"> qui porte l'espacement de sa ligne, et
-// ajoute un <span class="fj-retour"> à chaque fin de ligne.
+// ajoute un <br class="fj"> à chaque fin de ligne.
 //
-// Les retours à la ligne et les traits de césure sont du contenu généré
-// (::after) : le texte copié reste celui de l'article, sans coupure.
+// À la copie, le presse-papiers reçoit le texte tel qu'il est écrit (copier).
 //
 // Source de js/justifier.js : après une modification, lancer « npm run build ».
 // Le résultat est un script classique (sans import), regroupé par SPIP avec
@@ -47,7 +46,6 @@ style.textContent = `
   .fj-sonde.fj-capitales { font-variant-caps: small-caps; }
   .fj-ligne { display: flow-root; }
   .fj-trait::after { content: "-"; }
-  .fj-retour::after { content: "\\A"; white-space: pre; }
 `;
 
 // largeurs mesurées, par style puis par texte
@@ -62,7 +60,7 @@ const nombre = (valeur) => parseFloat(valeur) || 0;
 
 // remet le paragraphe dans son état d'origine
 const defaire = (p) => {
-  for (const element of p.querySelectorAll(".fj-retour, .fj-trait")) element.remove();
+  for (const element of p.querySelectorAll("br.fj, .fj-trait")) element.remove();
   for (const span of p.querySelectorAll("span.fj")) span.replaceWith(...span.childNodes);
   if (p.classList.contains("fj-dessous")) p.style.removeProperty("clear");
   p.classList.remove("fj-p", "fj-mesure", "fj-dessous");
@@ -447,10 +445,10 @@ export const ecarts = () =>
 // Une coupure après une espace ne l'est pas : Chromium ne leur donne alors pas
 // cette espace, et les deux mots seraient collés.
 const retourALaLigne = (sansEspace) => {
-  const retour = document.createElement("span");
-  retour.className = "fj-retour";
-  if (sansEspace) retour.setAttribute("aria-hidden", "true");
-  return retour;
+  const br = document.createElement("br");
+  br.className = "fj";
+  if (sansEspace) br.setAttribute("aria-hidden", "true");
+  return br;
 };
 
 const rendre = ({ p, segments }, lignesParSegment) => {
@@ -524,6 +522,37 @@ const rendre = ({ p, segments }, lignesParSegment) => {
   });
 };
 
+// copie d'une sélection qui touche un paragraphe justifié. Le navigateur
+// copierait un retour à la ligne à chaque fin de ligne (un mot coupé deviendrait
+// deux mots, le trait de césure n'étant pas copié), et dans le HTML l'espacement
+// et le white-space: nowrap de chaque ligne. Le presse-papiers reçoit plutôt
+// une copie de la sélection remise dans son état d'origine.
+const copier = (event) => {
+  // texte d'un champ de formulaire : copie du navigateur
+  if (event.target instanceof Element && event.target.closest("input, textarea")) return;
+  const selection = getSelection();
+  if (!selection || selection.isCollapsed || !event.clipboardData) return;
+  const plages = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i));
+  const justifies = [...document.querySelectorAll("p.fj-p")];
+  if (!plages.some((plage) => justifies.some((p) => plage.intersectsNode(p)))) return;
+  const copie = document.createElement("div");
+  for (const plage of plages) copie.append(plage.cloneContents());
+  defaire(copie);
+  for (const p of copie.querySelectorAll(".fj-p")) defaire(p);
+  // adresses absolues, comme dans la copie du navigateur
+  for (const element of copie.querySelectorAll("[href]")) element.setAttribute("href", element.href);
+  for (const element of copie.querySelectorAll("[src]")) element.setAttribute("src", element.src);
+  // texte brut : innerText (retours entre les paragraphes, <br> d'origine),
+  // qui demande un élément rendu ; il est placé hors de l'écran
+  copie.style.cssText = "position: fixed; top: 0; left: -10000px; width: 1000px;";
+  document.body.append(copie);
+  const texte = copie.innerText;
+  copie.remove();
+  event.clipboardData.setData("text/plain", texte);
+  event.clipboardData.setData("text/html", copie.innerHTML);
+  event.preventDefault();
+};
+
 // premier passage quand les polices sont chargées, puis à chaque changement de largeur
 let file = Promise.resolve();
 export const termine = () => file;
@@ -551,6 +580,7 @@ const demarrer = () => {
     for (const p of document.querySelectorAll(PARAGRAPHES)) defaire(p);
   });
   addEventListener("afterprint", relancer);
+  document.addEventListener("copy", copier);
 };
 
 // le script est chargé dans le <head>, sans attendre la page (async)
